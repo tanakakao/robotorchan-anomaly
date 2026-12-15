@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "robotorchan-anomaly"
+version = "0.1.0.dev0"
+description = "Anomaly scoring and normal-reference calibration for Python."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+dependencies = ["numpy>=1.26"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+]
+[project.optional-dependencies]
+classical = ["scikit-learn>=1.4"]
+dev = ["build>=1.2", "pytest>=8", "ruff>=0.11"]
+
+[project.urls]
+Repository = "https://github.com/tanakakao/robotorchan-anomaly"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/robotorchan_anomaly"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "RUF"]
