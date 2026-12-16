@@ -79,3 +79,20 @@ jobs:
             benchmark-smoke/scores.csv.gz
             benchmark-smoke/resource.json
           if-no-files-found: ignore
+
+  temporal-integration:
+    runs-on: ubuntu-latest
+    env:
+      NUMBA_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[signal,timeseries]" pytest nbclient ipykernel
+      - run: python -m pytest -q -rs tests/test_temporal.py tests/test_adaptation.py
+      - name: Run the temporal monitoring notebook
+        run: |
+          python -c "import nbformat; from nbclient import NotebookClient; NotebookClient(nbformat.read('examples/temporal_monitoring.ipynb', as_version=4), timeout=180, resources={'metadata': {'path': 'examples'}}).execute()"
