@@ -1,6 +1,12 @@
 name: CI
 
 on:
+  workflow_dispatch:
+    inputs:
+      full_benchmark:
+        description: Run all ten synthetic seeds
+        type: boolean
+        default: false
   pull_request:
   push:
     branches: [main]
@@ -35,6 +41,12 @@ jobs:
       - run: python -m pytest -q
       - run: python examples/normal_reference.py --classical
       - run: python examples/monitoring_replay.py
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        with:
+          name: distribution-candidate
+          path: dist/
+          if-no-files-found: error
 
   gp-integration:
     runs-on: ubuntu-latest
@@ -52,3 +64,18 @@ jobs:
       - name: Run the GP monitoring notebook
         run: |
           python -c "import nbformat; from nbclient import NotebookClient; NotebookClient(nbformat.read('examples/gp_observation_monitoring.ipynb', as_version=4), timeout=120).execute()"
+      - name: Reproduce the benchmark smoke
+        run: python -m benchmarks.run --suite all --gp --seeds "${{ inputs.full_benchmark && 10 || 1 }}" --wave-repeats 128 --output benchmark-smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase4-benchmark-smoke
+          path: |
+            benchmark-smoke/manifest.json
+            benchmark-smoke/runs.jsonl
+            benchmark-smoke/summary.csv
+            benchmark-smoke/paired.csv
+            benchmark-smoke/paired_intervals.csv
+            benchmark-smoke/scores.csv.gz
+            benchmark-smoke/resource.json
+          if-no-files-found: ignore

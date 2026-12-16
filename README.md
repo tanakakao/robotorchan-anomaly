@@ -116,3 +116,11 @@ python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2
 python -m pip install ".[classical]" jupyterlab "robotorchan @ https://github.com/tanakakao/robotorchan/archive/4b4be1857db9450dbc3761a72205c5848c6ce1af.tar.gz"
 python -m jupyter lab examples/gp_observation_monitoring.ipynb
 ```
+
+## Benchmark and release candidate
+
+The Phase 4 benchmark covers synthetic sensor monitoring, chronological SECOM
+quality data, and batch-one CPU waveform scoring. It records operating-point
+selection and measures event delays, false alarms, abstentions and processing
+time. Follow the [benchmark guide](docs/benchmark.md) to reproduce the
+[reference results](docs/benchmark-results.md).

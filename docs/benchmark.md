@@ -1,0 +1,82 @@
+# Initial benchmark and release candidate
+
+The Phase 4 benchmark is available from the repository checkout. The package
+version for this review is `0.1.0rc1`.
+
+## Reproduce the campaign
+
+Use Python 3.12 on a CPU for the reference run. For GP comparisons, install the
+pinned robotorchan integration using the command in the README. The other
+comparisons use the `classical` extra, which installs scikit-learn and SciPy.
+
+```bash
+python -m pip install ".[classical]"
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+  python -m benchmarks.run --suite all --gp --seeds 10 --output results
+```
+
+The runner downloads and verifies the UCI SECOM archive. Use
+`--secom /path/to/secom.zip` to use a local copy, or `--suite synthetic` for
+an offline simulation. Use `--suite wave` in a fresh process for the waveform
+latency measurement. The CLI accepts `--seeds 1 --wave-repeats 128` for a short
+check. Omit `--gp` to run without the pinned integration.
+
+## Protocol
+
+| Dataset | Fit and calibration | Operating-point selection | Test reporting |
+| --- | --- | --- | --- |
+| Synthetic speed/load monitoring | 160 normal observations for fit and 399 independent normal observations for calibration per seed | Independent 480-point stream per scenario. Target at most 0.5 false alarm events per normal hour | 480 new points per scenario. Ten seeds and three faults per seed. Observations are spaced 60 seconds in the simulated clock |
+| SECOM product quality | Accepted products only from chronological rows 1–783 for fit and 784–1,018 for calibration | Rows 1,019–1,253. Target at most 20 alerts per 1,000 accepted products | Rows 1,254–1,567. 297 accepted and 17 rejected products. Scores and product counts are reported |
+| Synthetic bearing-like waveform | 200 normal waves for fit and 200 normal waves for calibration | Fixed alpha of 0.02 | Batch 1 CPU timing on 512-sample windows for Welch features, MAD scoring and event decisions |
+
+For all scoring methods, the fixed comparison uses alpha 0.02. The configured
+comparison scans the same five alpha values on selection data, checks the
+false alarm cap, then uses selection recall, lower false alarm rate and higher
+alpha to break ties. If no alpha passes, the run records `budget_unavailable`.
+Test outcomes play no role in threshold selection. A tested rate can exceed the
+cap chosen on development data.
+
+Synthetic methods share speed, load and response values. The high-speed
+scenario marks one range as outside training support, including one injected
+fault per seed. Those points retain their raw scores and are held from event
+decisions. Missing observations are also held. Point AP uses finite scores,
+including scores from the unsupported regime. Normal exposure includes held
+points with known normal labels. Alarms use the default two-of-three rule and
+the evaluator's one-to-one fault matching. The 60-second sampling interval is
+a simulation setting.
+
+SECOM uses fit-only column selection and median imputation. The loader
+validates the original checksum and refuses a split that separates rows with
+identical timestamps. Results count quality outcomes per product. The source
+does not provide machine run exposure or fault onset. [UCI SECOM, CC BY 4.0](https://archive.ics.uci.edu/dataset/179/secom)
+
+## Outputs
+
+| File | Contents |
+| --- | --- |
+| manifest.json | Code revision when available, source checksums, dependency versions, datasets, fits, seeds and operating points |
+| runs.jsonl | Completed, unavailable and failed comparisons, selection rates, test metrics, delays and training time |
+| scores.csv.gz | Test scores, p-values, support, decisions, reasons and labels. Rows are zero-based within each test replay |
+| summary.csv | Pooled exposure and false alarms, detection counts, median detected delay, mean point AP and abstention |
+| paired.csv | Same-seed differences against MAD for runs that completed on both sides |
+| paired_intervals.csv | Descriptive 95% seed bootstrap intervals for mean paired differences where at least two pairs exist |
+| resource.json | First model-ready call and warmed p50/p95/p99 for each processing stage, full path latency and process peak memory where available |
+
+The sample-time clock in synthetic evaluation is distinct from processing time.
+Wave measurements begin with an in-memory window. They include feature
+extraction, model inference, calibration, and event decisions. The first-ready
+timing follows the benchmark's fit and calibration, so the process cold-start
+time and full-window acquisition time are outside that measurement. Measure
+transport and startup separately when moving to a target device.
+
+## Release checks
+
+- A clean install of the wheel runs the NumPy-only scoring and monitoring path.
+- Linux and Windows builds exercise Python 3.11–3.13.
+- The pinned GP job executes its integration tests, notebook and benchmark
+  smoke. The CI run stores the smoke outputs and the candidate wheel and sdist.
+- Before publishing, confirm the distribution name, approved release scope and
+  version. Compare test performance and reporting by dataset and operating
+  point, including unavailable or failed runs.
+
+See [reference findings](benchmark-results.md) for the full reference run.
