@@ -89,3 +89,30 @@ Pre-fault notifications earn no detection credit. The evaluator reports
 duplicate, late and unlabeled alarms as well as matching delays and missed
 faults. Use `decision_coverage` alongside event metrics to report abstentions. Pass durations in seconds for
 nonoverlapping monitoring slots to report how much time could be scored.
+
+## Monitor observations with a Gaussian predictive model
+
+Pass the observation predictive moments from a fitted model to
+`gaussian_observation_score(y, mean=mean, variance=variance)`. Use equal-shaped
+NumPy arrays or Torch tensors. Choose `absolute_residual`, `absolute_z` (default),
+or `nlpd`. The result preserves NaN observations for abstention. Calibrate each
+method and monitored channel with its own normal reference.
+
+With robotorchan, call `joint_forecast(model, X, observation_noise=True)` if the
+likelihood's observation noise applies at prediction time. To supply explicit
+noise, pass it in the outcome-transformed space expected by the BoTorch model.
+The returned variance already includes the requested noise in observation units.
+[BoTorch model API](https://botorch.readthedocs.io/en/stable/models.html)
+
+The [GP monitoring notebook](examples/gp_observation_monitoring.ipynb) compares
+ordinary GP, a physics mean GP, and quadratic Ridge with the same normal
+training and calibration data. It then produces an alarm event and detection
+delay while accounting for missing and unsupported observations. To run it in
+a Python 3.12 CPU environment, install the package, Jupyter, and the tested
+robotorchan revision:
+
+```bash
+python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.10.0+cpu"
+python -m pip install ".[classical]" jupyterlab "robotorchan @ https://github.com/tanakakao/robotorchan/archive/4b4be1857db9450dbc3761a72205c5848c6ce1af.tar.gz"
+python -m jupyter lab examples/gp_observation_monitoring.ipynb
+```

@@ -1,0 +1,79 @@
+"""Verify the scoring contract against the pinned robotorchan forecast API."""
+
+import numpy as np
+import pytest
+
+from robotorchan_anomaly import EventTracker, RankCalibrator, gaussian_observation_score
+
+torch = pytest.importorskip("torch")
+upstream_models = pytest.importorskip("robotorchan.models.standard.single_task")
+temporal = pytest.importorskip("robotorchan.temporal")
+drift = pytest.importorskip("robotorchan.temporal.drift")
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_tensor_scores_match_upstream_and_preserve_dtype_and_device(device):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA device unavailable")
+    y = torch.tensor([[4.0, float("nan")], [2.0, 5.0]], device=device, dtype=torch.float32)
+    mean = torch.zeros_like(y)
+    variance = torch.full_like(y, 0.1)
+    z, nlpd = drift.predictive_residuals(y, mean, variance)
+    for method, expected in [
+        ("absolute_z", z.abs()),
+        ("nlpd", nlpd),
+        ("absolute_residual", y.abs()),
+    ]:
+        score = gaussian_observation_score(y, mean=mean, variance=variance, method=method)
+        torch.testing.assert_close(score, expected, equal_nan=True)
+    with pytest.raises(ValueError, match="floating dtype and device"):
+        gaussian_observation_score(y, mean=mean.double(), variance=variance)
+    with pytest.raises(ValueError, match="either all"):
+        gaussian_observation_score(y, mean=mean.cpu().numpy(), variance=variance)
+
+
+def test_fixed_observation_noise_added_once_in_original_units_and_calibrated():
+    x = torch.linspace(0, 1, 12, dtype=torch.float64).unsqueeze(1)
+    y = 10 + 7 * x
+    model = upstream_models.SingleTaskGP(x, y, train_Yvar=torch.full_like(y, 0.20))
+    model.eval()
+    query = x[4:8]
+
+    with torch.no_grad():
+        latent = temporal.joint_forecast(model, query)
+        training_noise = temporal.joint_forecast(model, query, observation_noise=True)
+        test_noise = torch.full_like(query, 0.40) / y.var(unbiased=True)
+        observed = temporal.joint_forecast(model, query, observation_noise=test_noise)
+        single = temporal.joint_forecast(model, query[:1], observation_noise=test_noise[:1])
+    torch.testing.assert_close(
+        training_noise.variance - latent.variance, torch.full_like(query, 0.20)
+    )
+    torch.testing.assert_close(observed.variance - latent.variance, torch.full_like(query, 0.40))
+    torch.testing.assert_close(single.mean, observed.mean[:1])
+    torch.testing.assert_close(single.variance, observed.variance[:1])
+
+    values = observed.mean + torch.tensor([[3.0], [3.0], [float("nan")], [3.0]])
+    scores = gaussian_observation_score(values, mean=observed.mean, variance=observed.variance)
+    calibrator = RankCalibrator(alpha=0.02, score_id="gp-z", profile_id="fixture").fit(
+        np.linspace(0.0, 2.0, 199)
+    )
+    probe = np.array([0, 1, 2, 3])
+    original_reference_ranks = calibrator.p_values(probe)
+    results = calibrator.detect(
+        scores.squeeze(1).numpy(),
+        support=["in_support", "in_support", "in_support", "out_of_support"],
+        score_id="gp-z",
+        profile_id="fixture",
+    )
+    assert results.decision.tolist() == ["alert", "alert", "abstain", "abstain"]
+    assert results.reason.tolist() == ["", "", "missing_score", "out_of_support"]
+    assert results.score[3] > 2.0
+    np.testing.assert_array_equal(calibrator.p_values(probe), original_reference_ranks)
+
+    tracker = EventTracker()
+    updates = [
+        tracker.step(str(i), decision, timestamp=float(i))
+        for i, decision in enumerate(results.decision)
+    ]
+    assert [update.transition for update in updates] == [None, "opened", None, None]
+    assert tracker.active_event == updates[1].event

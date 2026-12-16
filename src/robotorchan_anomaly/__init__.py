@@ -12,7 +12,7 @@ from .evaluation import (
 )
 from .events import AlarmEvent, EventTracker, EventUpdate
 from .persistence import load_checkpoint, save_checkpoint
-from .scoring import MADDetector, pca_scores
+from .scoring import MADDetector, gaussian_observation_score, pca_scores
 
 __all__ = [
     "AlarmEvent",
@@ -29,6 +29,7 @@ __all__ = [
     "decision_coverage",
     "evaluate_events",
     "ewma",
+    "gaussian_observation_score",
     "load_checkpoint",
     "pca_scores",
     "save_checkpoint",

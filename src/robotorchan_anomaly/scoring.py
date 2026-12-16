@@ -1,14 +1,17 @@
-"""Tabular anomaly scores, oriented so larger values are more anomalous."""
+"""Tabular and predictive scores, oriented so larger values are more anomalous."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Self
+import sys
+from math import log, tau
+from typing import TYPE_CHECKING, Literal, Self, overload
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 if TYPE_CHECKING:
     from sklearn.decomposition import PCA
+    from torch import Tensor
 
 
 def _as_matrix(X: ArrayLike) -> NDArray[np.float64]:
@@ -105,3 +108,79 @@ def pca_scores(pca: PCA, X: ArrayLike) -> tuple[NDArray[np.float64], NDArray[np.
     if not (np.isfinite(t_squared).all() and np.isfinite(spe).all()):
         raise ValueError("PCA scores must be finite.")
     return t_squared, spe
+
+
+@overload
+def gaussian_observation_score(
+    y: Tensor,
+    *,
+    mean: Tensor,
+    variance: Tensor,
+    method: Literal["absolute_residual", "absolute_z", "nlpd"] = "absolute_z",
+) -> Tensor: ...
+
+
+@overload
+def gaussian_observation_score(
+    y: ArrayLike,
+    *,
+    mean: ArrayLike,
+    variance: ArrayLike,
+    method: Literal["absolute_residual", "absolute_z", "nlpd"] = "absolute_z",
+) -> NDArray[np.floating]: ...
+
+
+def gaussian_observation_score(
+    y: ArrayLike | Tensor,
+    *,
+    mean: ArrayLike | Tensor,
+    variance: ArrayLike | Tensor,
+    method: Literal["absolute_residual", "absolute_z", "nlpd"] = "absolute_z",
+) -> NDArray[np.floating] | Tensor:
+    """Score observations against Gaussian predictive marginals.
+
+    Supply predictive variance in observation units, including measurement
+    noise once. The result has the same shape as the inputs, with one score
+    per entry. A NaN observation yields a NaN score. The marginal NLPD is a
+    negative log density and can be negative at small variances.
+
+    NumPy inputs use a common floating dtype of at least float32. Torch inputs
+    must have a common floating dtype and device, both preserved in the result.
+    """
+    if method not in ("absolute_residual", "absolute_z", "nlpd"):
+        raise ValueError("method must be absolute_residual, absolute_z, or nlpd.")
+    inputs = (y, mean, variance)
+    torch = sys.modules.get("torch")
+    if torch is not None and any(isinstance(value, torch.Tensor) for value in inputs):
+        if not all(isinstance(value, torch.Tensor) for value in inputs):
+            raise ValueError("Use either all Torch tensors or all NumPy-compatible inputs.")
+        if not y.is_floating_point() or any(
+            value.dtype != y.dtype or value.device != y.device for value in (mean, variance)
+        ):
+            raise ValueError("Torch inputs must share a real floating dtype and device.")
+        backend = torch
+    else:
+        arrays = tuple(np.asarray(value) for value in inputs)
+        if any(value.dtype.kind not in "fiu" for value in arrays):
+            raise ValueError("Observations and predictions must be real numeric arrays.")
+        dtype = np.result_type(*(value.dtype for value in arrays), np.float32)
+        y, mean, variance = (value.astype(dtype, copy=False) for value in arrays)
+        backend = np
+
+    if y.shape != mean.shape or y.shape != variance.shape:
+        raise ValueError("Observation, mean and variance must have the same shape.")
+    if backend.isinf(y).any():
+        raise ValueError("Observations may be NaN for missing values but cannot be infinite.")
+    if not backend.isfinite(mean).all():
+        raise ValueError("Predictive mean must be finite.")
+    if not backend.isfinite(variance).all() or (variance <= 0).any():
+        raise ValueError("Predictive variance must be finite and strictly positive.")
+    with np.errstate(over="ignore", invalid="ignore"):
+        score = backend.abs(y - mean)
+        if method != "absolute_residual":
+            score = score / backend.sqrt(variance)
+        if method == "nlpd":
+            score = 0.5 * (log(tau) + backend.log(variance) + backend.square(score))
+    if backend.isinf(score).any():
+        raise ValueError("A Gaussian score exceeds the floating-point range.")
+    return score
