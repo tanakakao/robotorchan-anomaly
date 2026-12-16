@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "source_sha256": {
+    "benchmarks/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "benchmarks/datasets.py": "e4ac24cc30e8fb0b81596c1fa3f286e0efaf84153d8715874964892b85078f0a",
+    "benchmarks/run.py": "49e3d8d06e0f142c8e6e72684b24ce38a48d0dae113b0f0990a7f9feeb795e36",
+    "benchmarks/scorers.py": "4b27685df9cebe0b1d90fbc342c21ad9087f9f2bd14e154c20364f35e389ea53",
+    "src/robotorchan_anomaly/__init__.py": "66b001940782ff3dc65f6c4fb1e43cac417c4288164c8aebdaecaf3d0cbd9876",
+    "src/robotorchan_anomaly/calibration.py": "1300febbdf0db0415b35600369045016961890cab46c3c398d02aa50776cc818",
+    "src/robotorchan_anomaly/control_charts.py": "41d1f766987c128eb55a7376f69c81b60046ff2d06e73ddce838aeed49ceb660",
+    "src/robotorchan_anomaly/evaluation.py": "fbbb9d6c1f41f964fc8eb6613ef6d5c0b6fd2451c62cf1c4205575a54aaca5c1",
+    "src/robotorchan_anomaly/events.py": "3769048e94848adb2632ca4717f3ba294928b61603c58eec70b63545e106a6be",
+    "src/robotorchan_anomaly/persistence.py": "d12e52836c35e45c267003899c5a12469fbedf93a0696067ac2a1c15b8414485",
+    "src/robotorchan_anomaly/scoring.py": "bc5a67627726b978efad002af3305a0f57fbe929d843288b9c293c7a407c2803"
+  },
+  "revision": null,
+  "upstream_core_sha": "4b4be1857db9450dbc3761a72205c5848c6ce1af",
+  "python": "3.12.16",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpu": "x86_64",
+  "packages": {
+    "robotorchan-anomaly": "0.1.0rc1",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.10.0",
+    "torch": "2.10.0+cpu",
+    "botorch": "0.18.1",
+    "robotorchan": "0.1.0"
+  },
+  "threads": {
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1"
+  },
+  "suite": "all",
+  "seeds": [
+    13,
+    29,
+    47,
+    71,
+    89,
+    101,
+    113,
+    127,
+    151,
+    173
+  ],
+  "include_gp": true,
+  "synthetic": {
+    "generator_version": 1,
+    "seconds_between_observations": 60,
+    "rows": {
+      "fit": 160,
+      "calibration": 399,
+      "selection": 480,
+      "test": 480
+    },
+    "method_names": [
+      "mad",
+      "isolation_forest",
+      "pca_spe",
+      "pca_t2",
+      "ridge",
+      "gp_absolute_z",
+      "gp_nlpd",
+      "physics_gp_absolute_z",
+      "biased_physics_gp_absolute_z"
+    ]
+  },
+  "secom": {
+    "url": "https://archive.ics.uci.edu/static/public/179/secom.zip",
+    "sha256": "eea568baf3c2229096d7d294cf0b096b5502bd96d92c0b80a65b84714059be8e",
+    "license": "CC BY 4.0",
+    "cuts": [
+      0,
+      783,
+      1018,
+      1253,
+      1567
+    ],
+    "method_names": [
+      "mad",
+      "isolation_forest",
+      "pca_spe",
+      "pca_t2"
+    ]
+  },
+  "fixed_alpha": 0.02,
+  "candidate_alphas": [
+    0.005,
+    0.01,
+    0.02,
+    0.05,
+    0.1
+  ],
+  "event_budget_per_hour": 0.5,
+  "product_budget_per_1000": 20.0
+}
