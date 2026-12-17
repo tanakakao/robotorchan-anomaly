@@ -15,6 +15,7 @@ from .events import AlarmEvent, EventTracker, EventUpdate
 from .innovations import InnovationScores, gaussian_innovation_scores
 from .observation import ObservationCandidate, rank_observations
 from .persistence import load_checkpoint, save_checkpoint
+from .predictive import gaussian_model_scores
 from .scoring import MADDetector, gaussian_observation_score, pca_scores
 from .temporal import offline_changepoints, online_mean_changes, past_subsequence_scores
 from .waveforms import welch_features
@@ -38,6 +39,7 @@ __all__ = [
     "evaluate_events",
     "ewma",
     "gaussian_innovation_scores",
+    "gaussian_model_scores",
     "gaussian_observation_score",
     "load_checkpoint",
     "offline_changepoints",
