@@ -166,6 +166,44 @@ The ordinary Gaussian adapter rejects these specialized noise models rather
 than accidentally treating their latent or auxiliary Gaussian distributions
 as the observation distribution. Classifiers use a separate contract.
 
+### Multi-task, high-dimensional, and variational regression
+
+The same `gaussian_model_scores` accepts native Gaussian observation
+posteriors from robotorchan's input-reduction GP models (PCA, PLS, random
+projection) and Gaussian `SingleTaskVariationalGP`. Keep original-space
+inputs and observations; reductions, inducing points, transforms and fitting
+are owned by the upstream model. Fit reducers on training data only.
+For large evaluation sets, score in caller-controlled chunks and concatenate
+the results, ensuring the observation-noise policy is invariant to chunk size.
+
+For a fitted long-format `MultiTaskGP` with sensor tasks, omit the task
+indicator from query X and order columns of y by the configured output tasks.
+Use the native task covariance for detection of unusual combinations:
+
+```python
+from robotorchan_anomaly import RankCalibrator, joint_gaussian_model_scores
+
+model.eval()
+cal = joint_gaussian_model_scores(model, X_cal, y_cal)
+calibrator = RankCalibrator(
+    alpha=0.05, score_id="joint-nis", profile_id="all-sensors"
+).fit(cal.nis)
+result = joint_gaussian_model_scores(model, X_test, y_test)
+decision = calibrator.detect(result.nis)
+```
+
+The example assumes complete sensor observations. The joint score returns
+NIS, joint NLPD and observed channel count; missing channels are marginalized
+and wholly missing rows have NaN scores. Different channel patterns require
+separate calibration (or a justified dimension adjustment). Do not assume
+that arbitrary sensor subsets have the same score distribution. One posterior
+per row keeps memory bounded with respect to cross-row covariance, but is not
+a vectorized large-batch implementation. It is not a trajectory likelihood.
+The output is NumPy float64. Specialized structured, sample-only or output-
+reconstructed posteriors are not automatically treated as full Gaussian
+covariances; use their supported marginal scoring or a separately validated
+covariance adapter. Model fitting and task ordering remain caller-owned.
+
 The [GP monitoring notebook](examples/gp_observation_monitoring.ipynb) compares
 ordinary GP, a physics mean GP, and quadratic Ridge with the same normal
 training and calibration data. It then produces an alarm event and detection

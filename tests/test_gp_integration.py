@@ -9,6 +9,7 @@ from robotorchan_anomaly import (
     gaussian_model_scores,
     gaussian_observation_score,
     heteroskedastic_model_scores,
+    joint_gaussian_model_scores,
     robust_model_scores,
 )
 
@@ -260,3 +261,89 @@ def test_student_t_model_scores_match_numerical_predictive_density():
         robust_model_scores(model, query, y, method="contamination_probability")
     with pytest.raises(TypeError, match="Gaussian regression"):
         gaussian_model_scores(model, query, y)
+
+
+def test_joint_gaussian_scores_preserve_correlation_and_marginalize_missing():
+    from botorch.posteriors.gpytorch import GPyTorchPosterior
+    from gpytorch.distributions import MultitaskMultivariateNormal
+
+    class CorrelatedModel(torch.nn.Module):
+        def posterior(self, X, *, observation_noise):
+            assert observation_noise is True
+            return GPyTorchPosterior(
+                MultitaskMultivariateNormal(
+                    X.new_zeros((1, 2)), X.new_tensor([[1, 0.9], [0.9, 1]])
+                )
+            )
+
+    model = CorrelatedModel().eval()
+    x = torch.zeros((4, 1), dtype=torch.float64)
+    y = x.new_tensor([[2, 2], [2, -2], [2, float("nan")], [float("nan")] * 2])
+    result = joint_gaussian_model_scores(model, x, y)
+    np.testing.assert_allclose(result.nis[:3], [8 / 1.9, 8 / 0.1, 4])
+    assert result.observed_count.tolist() == [2, 2, 1, 0]
+    assert np.isnan(result.nis[-1])
+    assert np.isnan(result.nlpd[-1])
+    expected = 0.5 * (result.nis[:2] + np.log(0.19) + 2 * np.log(2 * np.pi))
+    np.testing.assert_allclose(result.nlpd[:2], expected)
+
+
+def test_multitask_model_joint_scores_match_observation_posterior():
+    from robotorchan.models import MultiTaskGP
+
+    grid = torch.linspace(0, 1, 10, dtype=torch.float64).unsqueeze(-1)
+    x = torch.cat([
+        torch.cat([grid, torch.zeros_like(grid)], dim=-1),
+        torch.cat([grid, torch.ones_like(grid)], dim=-1),
+    ])
+    y = torch.cat([grid.sin(), 0.1 + 1.2 * grid.sin()])
+    model = MultiTaskGP(x, y, task_feature=1, output_tasks=[0, 1])
+    model.eval()
+    query = grid[:3] + 0.025
+    observations = []
+    expected_nlpd = []
+    expected_z = []
+    with torch.no_grad():
+        for row in query:
+            posterior = model.posterior(row.unsqueeze(0), observation_noise=True)
+            values = posterior.mean + posterior.mean.new_tensor([[0.1, -0.2]])
+            observations.append(values.squeeze(0))
+            expected_nlpd.append(-posterior.distribution.log_prob(values).item())
+            expected_z.append((values - posterior.mean).abs() / posterior.variance.sqrt())
+    observed = torch.stack(observations)
+    joint = joint_gaussian_model_scores(model, query, observed)
+    np.testing.assert_allclose(joint.nlpd, expected_nlpd, rtol=1e-6, atol=1e-6)
+    marginal = gaussian_model_scores(model, query, observed)
+    torch.testing.assert_close(marginal, torch.cat(expected_z))
+    assert joint.observed_count.tolist() == [2, 2, 2]
+
+
+@pytest.mark.parametrize("family", ["pca", "pls", "random_projection", "variational"])
+def test_reduced_and_variational_gp_scores_in_original_units(family):
+    from robotorchan.models import PCAGP, PLSGP, RandomProjectionGP, SingleTaskVariationalGP
+
+    generator = torch.Generator().manual_seed(78)
+    x = torch.rand((32, 8), generator=generator, dtype=torch.float64)
+    y = 3 + x[:, :1] * 2 - x[:, 1:2]
+    if family == "pca":
+        model = PCAGP(x, y, n_components=3)
+    elif family == "pls":
+        model = PLSGP(x, y, n_components=2)
+    elif family == "random_projection":
+        model = RandomProjectionGP(x, y, n_components=3)
+    else:
+        model = SingleTaskVariationalGP(x, y, inducing_points=6)
+        model.fit(epochs=3, batch_size=16)
+    model.eval()
+    query = torch.rand((20, 8), generator=generator, dtype=x.dtype)
+    with torch.no_grad():
+        posterior = model.posterior(query, observation_noise=True)
+        std = posterior.variance.sqrt()
+        observations = posterior.mean + 0.5 * std
+    scores = gaussian_model_scores(model, query, observations)
+    torch.testing.assert_close(scores, torch.full_like(scores, 0.5))
+    reference = RankCalibrator(alpha=0.1, score_id=family, profile_id="normal")
+    reference.fit(scores[:, 0].numpy())
+    fault = observations[:2] + 5 * std[:2]
+    result = reference.detect(gaussian_model_scores(model, query[:2], fault)[:, 0].numpy())
+    assert result.decision.tolist() == ["alert", "alert"]
