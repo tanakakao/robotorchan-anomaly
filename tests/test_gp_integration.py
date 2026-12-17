@@ -77,3 +77,28 @@ def test_fixed_observation_noise_added_once_in_original_units_and_calibrated():
     ]
     assert [update.transition for update in updates] == [None, "opened", None, None]
     assert tracker.active_event == updates[1].event
+
+
+def test_joint_innovation_uses_prediction_before_current_measurement():
+    from robotorchan_anomaly import gaussian_innovation_scores
+
+    times = torch.arange(3, dtype=torch.float64)
+    h = times.new_tensor([[1.0], [2.0]])
+    system = temporal.LinearStateSpace(times.new_tensor([[-0.1]]), times.new_ones((1, 1)), h)
+    y = times.new_tensor([[0.1, 0.2], [3.0, float("nan")], [float("nan"), float("nan")]])
+    noise = times.new_tensor([0.1, 0.2])
+    output = temporal.multivariate_kalman_filter(system, times, y, noise)
+    changed = y.clone()
+    changed[1, 0] = 8.0
+    counterfactual = temporal.multivariate_kalman_filter(system, times, changed, noise)
+    torch.testing.assert_close(output.predicted_mean[1], counterfactual.predicted_mean[1])
+    assert output.filtered_mean[1, 0] != counterfactual.filtered_mean[1, 0]
+
+    means = output.predicted_mean @ h.T
+    covariance = h @ output.predicted_covariance @ h.T + noise.diag()
+    scores = gaussian_innovation_scores(
+        y.numpy(), mean=means.numpy(), covariance=covariance.numpy()
+    )
+    assert scores.observed_count.tolist() == [2, 1, 0]
+    np.testing.assert_allclose(np.nansum(scores.nlpd), -output.log_likelihood.item())
+    assert np.isnan(scores.nis[-1])

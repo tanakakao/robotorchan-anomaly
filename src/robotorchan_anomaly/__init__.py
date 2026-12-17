@@ -12,6 +12,7 @@ from .evaluation import (
     evaluate_events,
 )
 from .events import AlarmEvent, EventTracker, EventUpdate
+from .innovations import InnovationScores, gaussian_innovation_scores
 from .persistence import load_checkpoint, save_checkpoint
 from .scoring import MADDetector, gaussian_observation_score, pca_scores
 from .temporal import offline_changepoints, online_mean_changes, past_subsequence_scores
@@ -26,6 +27,7 @@ __all__ = [
     "EventMatch",
     "EventTracker",
     "EventUpdate",
+    "InnovationScores",
     "MADDetector",
     "RankCalibrator",
     "TimeInterval",
@@ -33,6 +35,7 @@ __all__ = [
     "decision_coverage",
     "evaluate_events",
     "ewma",
+    "gaussian_innovation_scores",
     "gaussian_observation_score",
     "load_checkpoint",
     "offline_changepoints",
