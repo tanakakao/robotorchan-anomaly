@@ -104,6 +104,35 @@ noise, pass it in the outcome-transformed space expected by the BoTorch model.
 The returned variance already includes the requested noise in observation units.
 [BoTorch model API](https://botorch.readthedocs.io/en/stable/models.html)
 
+For a fitted BoTorch-compatible Gaussian regression model, the optional
+`gaussian_model_scores` adapter calls the model's public posterior and the same
+scoring function. It also works on independent tabular rows, not just time
+series. For example, with a fitted robotorchan SingleTaskGP and a single output:
+
+```python
+from robotorchan_anomaly import RankCalibrator, gaussian_model_scores
+
+model.eval()
+cal_scores = gaussian_model_scores(model, X_cal, y_cal)[:, 0].cpu().numpy()
+calibrator = RankCalibrator(
+    alpha=0.05, score_id="gp-z-v1", profile_id="machine-a-v1"
+).fit(cal_scores)
+scores = gaussian_model_scores(model, X_test, y_test)[:, 0].cpu().numpy()
+result = calibrator.detect(scores, score_id="gp-z-v1", profile_id="machine-a-v1")
+```
+
+The model is fitted separately using normal training rows; the calibration
+rows are held out. X and y are two-dimensional floating tensors, with y in
+original observation units. For multiple outputs, use separate calibration
+references or an explicitly defined, independently calibrated aggregation.
+The adapter requires a Gaussian GPyTorch observation posterior and rejects
+latent-only noise requests. The caller must ensure the model actually supports
+observation noise. For fixed or explicitly supplied noise, pass a variance
+tensor in the model's outcome-transformed units. Use consistent noise and score
+semantics in calibration and test. The adapter does not fit or update models,
+infer input support, or apply to non-Gaussian likelihoods and classifiers.
+The base install remains NumPy-only; use the optional GP environment below.
+
 The [GP monitoring notebook](examples/gp_observation_monitoring.ipynb) compares
 ordinary GP, a physics mean GP, and quadratic Ridge with the same normal
 training and calibration data. It then produces an alarm event and detection

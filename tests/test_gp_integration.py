@@ -3,7 +3,12 @@
 import numpy as np
 import pytest
 
-from robotorchan_anomaly import EventTracker, RankCalibrator, gaussian_observation_score
+from robotorchan_anomaly import (
+    EventTracker,
+    RankCalibrator,
+    gaussian_model_scores,
+    gaussian_observation_score,
+)
 
 torch = pytest.importorskip("torch")
 upstream_models = pytest.importorskip("robotorchan.models.standard.single_task")
@@ -102,3 +107,65 @@ def test_joint_innovation_uses_prediction_before_current_measurement():
     assert scores.observed_count.tolist() == [2, 1, 0]
     np.testing.assert_allclose(np.nansum(scores.nlpd), -output.log_likelihood.item())
     assert np.isnan(scores.nis[-1])
+
+
+@pytest.mark.parametrize("method", ["absolute_residual", "absolute_z", "nlpd"])
+def test_gaussian_model_scores_match_manual_forecast(method):
+    x = torch.linspace(0, 1, 20, dtype=torch.float64).unsqueeze(-1)
+    y = 4 + 2 * x
+    model = upstream_models.SingleTaskGP(x, y, train_Yvar=torch.full_like(y, 0.2))
+    model.eval()
+    query = x[:4]
+    noise = torch.full_like(query, 0.4) / y.var(unbiased=True)
+    observations = y[:4].clone()
+    observations[2] = float("nan")
+    for observation_noise in (True, noise):
+        with torch.no_grad():
+            forecast = temporal.joint_forecast(
+                model, query, observation_noise=observation_noise
+            )
+        expected = gaussian_observation_score(
+            observations, mean=forecast.mean, variance=forecast.variance, method=method
+        )
+        actual = gaussian_model_scores(
+            model, query, observations, observation_noise=observation_noise, method=method
+        )
+        torch.testing.assert_close(actual, expected, equal_nan=True)
+        assert not actual.requires_grad
+
+
+def test_gaussian_model_scores_calibrate_and_preserve_output_shape():
+    x = torch.linspace(0, 1, 12, dtype=torch.float64).unsqueeze(-1)
+    y = torch.cat([x, 2 * x], dim=-1)
+    model = upstream_models.SingleTaskGP(x, y, train_Yvar=torch.full_like(y, 0.1))
+    model.eval()
+    query = x[:3]
+    with torch.no_grad():
+        prediction = temporal.joint_forecast(model, query, observation_noise=True)
+    observations = prediction.mean.clone()
+    observations[1, 0] += 10 * prediction.variance[1, 0].sqrt()
+    observations[2, 0] = float("nan")
+    scores = gaussian_model_scores(model, query, observations)
+    assert scores.shape == (3, 2)
+    calibrator = RankCalibrator(alpha=0.05, score_id="gp", profile_id="a")
+    calibrator.fit(np.linspace(0, 2, 99))
+    result = calibrator.detect(scores[:, 0].cpu().numpy())
+    assert result.decision.tolist() == ["normal", "alert", "abstain"]
+    torch.testing.assert_close(scores[:, 1], torch.zeros_like(scores[:, 1]))
+
+
+def test_gaussian_model_scores_reject_ambiguous_inputs():
+    x = torch.linspace(0, 1, 12, dtype=torch.float64).unsqueeze(-1)
+    model = upstream_models.SingleTaskGP(x, x, train_Yvar=torch.full_like(x, 0.1))
+    model.train()
+    with pytest.raises(ValueError, match="evaluation mode"):
+        gaussian_model_scores(model, x, x)
+    model.eval()
+    with pytest.raises(ValueError, match="two-dimensional"):
+        gaussian_model_scores(model, x, x.squeeze(-1))
+    with pytest.raises(ValueError, match="Request observation noise"):
+        gaussian_model_scores(model, x, x, observation_noise=False)
+    with pytest.raises(ValueError, match="Observation noise"):
+        gaussian_model_scores(model, x, x, observation_noise=-torch.ones_like(x))
+    with pytest.raises(ValueError, match="same shape"):
+        gaussian_model_scores(model, x, torch.cat([x, x], dim=-1))
