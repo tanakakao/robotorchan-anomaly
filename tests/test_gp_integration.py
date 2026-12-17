@@ -541,7 +541,7 @@ def test_normal_reference_features_and_native_active_label_loop():
     # Simulate one external inspection, not a pseudo-label from the score.
     confirmed_label = int(raw[selected, 0] > 0.5)
     updated = BinarySingleTaskGPClassifier(
-        features[labelled + [selected]],
+        features[[*labelled, selected]],
         torch.cat([labels, labels.new_tensor([confirmed_label])]),
         inducing_points=3,
     )
