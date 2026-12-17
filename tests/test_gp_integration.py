@@ -6,6 +6,7 @@ import pytest
 from robotorchan_anomaly import (
     EventTracker,
     RankCalibrator,
+    classification_model_scores,
     gaussian_model_scores,
     gaussian_observation_score,
     heteroskedastic_model_scores,
@@ -347,3 +348,101 @@ def test_reduced_and_variational_gp_scores_in_original_units(family):
     fault = observations[:2] + 5 * std[:2]
     result = reference.detect(gaussian_model_scores(model, query[:2], fault)[:, 0].numpy())
     assert result.decision.tolist() == ["alert", "alert"]
+
+
+@pytest.mark.parametrize("family", ["binary", "multiclass", "ordinal"])
+def test_classification_model_scores_match_native_class_probabilities(family):
+    from robotorchan.models.classification import (
+        BinarySingleTaskGPClassifier,
+        MulticlassSingleTaskGPClassifier,
+        OrdinalSingleTaskGPClassifier,
+    )
+
+    torch.manual_seed(123)
+    x = torch.linspace(0, 1, 18, dtype=torch.float64).unsqueeze(-1)
+    if family == "binary":
+        labels = (x[:, 0] > 0.5).long()
+        model = BinarySingleTaskGPClassifier(x, labels, inducing_points=6)
+        faults = (1,)
+        kwargs = {}
+    else:
+        labels = (x[:, 0] * 3).long().clamp_max(2)
+        constructor = (
+            MulticlassSingleTaskGPClassifier
+            if family == "multiclass"
+            else OrdinalSingleTaskGPClassifier
+        )
+        model = constructor(x, labels, num_classes=3, inducing_points=6)
+        faults = (1, 2)
+        kwargs = {"num_samples": 64} if family == "multiclass" else {}
+    model.fit(epochs=3)
+    model.eval()
+    query = x[::4]
+    with torch.no_grad():
+        torch.manual_seed(42)
+        probability = model.predict_proba(query, **kwargs)
+    torch.manual_seed(42)
+    scores = classification_model_scores(model, query, anomaly_labels=faults, **kwargs)
+    torch.testing.assert_close(scores, probability[:, list(faults)].sum(-1))
+    weights = {label: float(label * 2) for label in faults}
+    torch.manual_seed(42)
+    severity = classification_model_scores(
+        model, query, anomaly_labels=faults, severity_weights=weights, **kwargs
+    )
+    expected = (probability[:, list(faults)] * x.new_tensor(list(weights.values()))).sum(-1)
+    torch.testing.assert_close(severity, expected)
+    assert scores.shape == (len(query),)
+    assert scores.device == probability.device and scores.dtype == probability.dtype
+    assert not scores.requires_grad
+
+
+def test_classification_scores_use_explicit_labels_and_calibrate_without_relabeling():
+    class FaultModel(torch.nn.Module):
+        class_labels = ("severe", "normal", "mild")
+        num_classes = 3
+
+        def predict_proba(self, X, **kwargs):
+            return X
+
+    model = FaultModel().eval()
+    normal = torch.tensor([[0.01, 0.97, 0.02]] * 99, dtype=torch.float64)
+    faults = ("mild", "severe")
+    scores = classification_model_scores(model, normal, anomaly_labels=faults)
+    reference = RankCalibrator(alpha=0.05, score_id="fault-probability", profile_id="a")
+    reference.fit(scores.numpy())
+    query = torch.tensor([[0.01, 0.97, 0.02], [0.6, 0.1, 0.3]], dtype=normal.dtype)
+    scores = classification_model_scores(model, query, anomaly_labels=faults)
+    torch.testing.assert_close(scores, query.new_tensor([0.03, 0.9]))
+    result = reference.detect(scores.numpy())
+    assert result.decision.tolist() == ["normal", "alert"]
+    severity = classification_model_scores(
+        model, query, anomaly_labels=faults, severity_weights={"mild": 1, "severe": 4}
+    )
+    torch.testing.assert_close(severity, query.new_tensor([0.06, 2.7]))
+    single = classification_model_scores(model, query[:1], anomaly_labels=faults)
+    assert single.shape == (1,)
+
+
+def test_classification_scores_reject_invalid_probabilities_and_labels():
+    class FaultModel(torch.nn.Module):
+        class_labels = (0, 1)
+        num_classes = 2
+
+        def predict_proba(self, X):
+            return X
+
+    model = FaultModel().eval()
+    x = torch.tensor([[0.1, 0.9]])
+    for labels in ((), (1, 1), (0, 1), (2,)):
+        with pytest.raises(ValueError, match="fault labels"):
+            classification_model_scores(model, x, anomaly_labels=labels)
+    with pytest.raises(ValueError, match="exactly the fault labels"):
+        classification_model_scores(model, x, anomaly_labels=(1,), severity_weights={0: 2})
+    with pytest.raises(ValueError, match="strictly positive"):
+        classification_model_scores(model, x, anomaly_labels=(1,), severity_weights={1: -1})
+    for invalid in (x * 0.5, x * 2, -x, torch.full_like(x, float("nan"))):
+        with pytest.raises(ValueError):
+            classification_model_scores(model, invalid, anomaly_labels=(1,))
+    model.train()
+    with pytest.raises(ValueError, match="evaluation mode"):
+        classification_model_scores(model, x, anomaly_labels=(1,))
