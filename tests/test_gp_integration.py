@@ -244,7 +244,9 @@ def test_student_t_model_scores_match_numerical_predictive_density():
     expected = []
     for value, mu, sigma in zip(y.squeeze(-1).tolist(), mean, std, strict=True):
         density = quad(
-            lambda z: norm.pdf(z) * t.pdf(value, df, loc=mu + sigma * z, scale=scale),
+            lambda z, value=value, mu=mu, sigma=sigma: (
+                norm.pdf(z) * t.pdf(value, df, loc=mu + sigma * z, scale=scale)
+            ),
             -12,
             12,
         )[0]
