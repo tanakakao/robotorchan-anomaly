@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
+from .innovations import InnovationScores, gaussian_innovation_scores
 from .scoring import gaussian_observation_score
 
 if TYPE_CHECKING:
@@ -40,8 +41,19 @@ def gaussian_model_scores(
     device transfer or conversion to NumPy is performed.
     """
     import torch
-    from botorch.posteriors.gpytorch import GPyTorchPosterior
-    from gpytorch.distributions import MultivariateNormal
+
+    _validate_gaussian_model(model, X, y, observation_noise)
+    with torch.no_grad():
+        posterior = _gaussian_posterior(model, X, observation_noise)
+        return gaussian_observation_score(
+            y, mean=posterior.mean, variance=posterior.variance, method=method
+        )
+
+
+def _validate_gaussian_model(
+    model: Model, X: Tensor, y: Tensor, observation_noise: bool | Tensor
+) -> None:
+    import torch
     from gpytorch.likelihoods import StudentTLikelihood
 
     _validate_rows(model, X, y)
@@ -62,15 +74,81 @@ def gaussian_model_scores(
             or (observation_noise < 0).any()
         ):
             raise ValueError("Observation noise must be finite, nonnegative and match y.")
+
+
+def _gaussian_posterior(model: Model, X: Tensor, observation_noise: bool | Tensor):
+    from botorch.posteriors.gpytorch import GPyTorchPosterior
+    from gpytorch.distributions import MultivariateNormal
+
+    posterior = model.posterior(X, observation_noise=observation_noise)
+    if not isinstance(posterior, GPyTorchPosterior) or not isinstance(
+        posterior.distribution, MultivariateNormal
+    ):
+        raise TypeError("Expected a Gaussian GPyTorch observation posterior.")
+    return posterior
+
+
+def joint_gaussian_model_scores(
+    model: Model,
+    X: Tensor,
+    y: Tensor,
+    *,
+    observation_noise: bool | Tensor = True,
+) -> InnovationScores:
+    """Return per-row NIS and joint Gaussian NLPD using native task covariance.
+
+    Pass an unbatched fitted regression model and X of shape (rows, features).
+    For a long-format MultiTaskGP omit the task column at prediction time,
+    and order y's output columns exactly as the model's configured outputs.
+    One posterior per row avoids forming a dense covariance across test rows.
+    This is row-wise monitoring, not a joint trajectory likelihood.
+
+    The supported posterior is an ordinary GPyTorchPosterior with full
+    within-row observation covariance; specialized structured or ensemble
+    posteriors are deliberately not accepted. Observation noise must follow
+    the same contract as gaussian_model_scores, including explicit tensor
+    noise in outcome-transformed units when required by the model.
+
+    Missing channels are marginalized by the existing innovation scorer.
+    Return values are NumPy float64 arrays (including when using a GPU
+    model); calibrate each missing-channel pattern separately or use a
+    justified dimension-adjusted score. No model fitting is performed.
+    """
+    import torch
+    from botorch.posteriors.gpytorch import GPyTorchPosterior
+
+    _validate_gaussian_model(model, X, y, observation_noise)
+    means = []
+    covariances = []
+    outputs = y.shape[1]
     with torch.no_grad():
-        posterior = model.posterior(X, observation_noise=observation_noise)
-        if not isinstance(posterior, GPyTorchPosterior) or not isinstance(
-            posterior.distribution, MultivariateNormal
-        ):
-            raise TypeError("Expected a Gaussian GPyTorch observation posterior.")
-        return gaussian_observation_score(
-            y, mean=posterior.mean, variance=posterior.variance, method=method
-        )
+        for index, row in enumerate(X):
+            noise = (
+                observation_noise
+                if observation_noise is True
+                else observation_noise[index : index + 1]
+            )
+            posterior = _gaussian_posterior(model, row.unsqueeze(0), noise)
+            # Some structured posterior subclasses expose only marginal
+            # variances in their distribution. Never mistake those for full covariance.
+            if type(posterior) is not GPyTorchPosterior:
+                raise TypeError("Joint scoring requires an ordinary full Gaussian posterior.")
+            mean = posterior.mean
+            covariance = posterior.distribution.covariance_matrix
+            if mean.shape != (1, outputs) or covariance.shape != (outputs, outputs):
+                raise ValueError("Posterior must provide one unbatched full output covariance.")
+            if any(
+                value.dtype != y.dtype or value.device != y.device
+                for value in (mean, covariance)
+            ):
+                raise ValueError("Observation and posterior must share dtype and device.")
+            means.append(mean.squeeze(0))
+            covariances.append(covariance)
+    return gaussian_innovation_scores(
+        y.detach().to(dtype=torch.float64).cpu().numpy(),
+        mean=torch.stack(means).to(dtype=torch.float64).cpu().numpy(),
+        covariance=torch.stack(covariances).to(dtype=torch.float64).cpu().numpy(),
+    )
 
 
 def _validate_rows(model: Model, X: Tensor, y: Tensor) -> None:
