@@ -67,6 +67,9 @@ jobs:
       - name: Run the state and equipment-transfer notebook
         run: |
           python -c "import nbformat; from nbclient import NotebookClient; NotebookClient(nbformat.read('examples/state_and_transfer.ipynb', as_version=4), timeout=180, resources={'metadata': {'path': 'examples'}}).execute()"
+      - name: Run the fault diagnosis notebook
+        run: |
+          python -c "import nbformat; from nbclient import NotebookClient; NotebookClient(nbformat.read('examples/fault_diagnosis.ipynb', as_version=4), timeout=180, resources={'metadata': {'path': 'examples'}}).execute()"
       - name: Reproduce the benchmark smoke
         run: python -m benchmarks.run --suite all --gp --seeds "${{ inputs.full_benchmark && 10 || 1 }}" --wave-repeats 128 --output benchmark-smoke
       - uses: actions/upload-artifact@v4

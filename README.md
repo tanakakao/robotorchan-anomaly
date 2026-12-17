@@ -145,3 +145,9 @@ covariance to score correlated channels while handling partial observations.
 The [state and equipment-transfer guide](docs/state-and-transfer.md) includes
 Kalman-filter monitoring, normal-response GP monitoring on tables, and a
 cycle-level hydraulic example.
+
+## Fault diagnosis and active observation
+
+The [fault diagnosis guide](docs/fault-diagnosis.md) shows how to score individual
+mechanisms using robotorchan's known-graph GP model and choose a sensor repeat
+or label request with `rank_observations` under time and cost limits.
