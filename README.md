@@ -124,3 +124,16 @@ quality data, and batch-one CPU waveform scoring. It records operating-point
 selection and measures event delays, false alarms, abstentions and processing
 time. Follow the [benchmark guide](docs/benchmark.md) to reproduce the
 [reference results](docs/benchmark-results.md).
+
+## Waveforms, change notifications, and delayed feedback
+
+Install the optional signal and time-series packages to run the synthetic
+examples.
+
+```bash
+python -m pip install ".[signal,timeseries]"
+python examples/temporal_monitoring.py
+```
+
+The [temporal monitoring notebook](examples/temporal_monitoring.ipynb)
+walks through each comparison. [Temporal monitoring guide](docs/temporal-monitoring.md)

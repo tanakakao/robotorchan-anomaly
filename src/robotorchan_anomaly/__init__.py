@@ -1,5 +1,6 @@
 """Anomaly scoring, normal-reference calibration, and sequential monitoring."""
 
+from .adaptation import ConfirmedNormalCalibrator
 from .calibration import DetectionResult, RankCalibrator
 from .control_charts import cusum, ewma
 from .evaluation import (
@@ -13,9 +14,12 @@ from .evaluation import (
 from .events import AlarmEvent, EventTracker, EventUpdate
 from .persistence import load_checkpoint, save_checkpoint
 from .scoring import MADDetector, gaussian_observation_score, pca_scores
+from .temporal import offline_changepoints, online_mean_changes, past_subsequence_scores
+from .waveforms import welch_features
 
 __all__ = [
     "AlarmEvent",
+    "ConfirmedNormalCalibrator",
     "DecisionCoverage",
     "DetectionResult",
     "EventEvaluation",
@@ -31,6 +35,10 @@ __all__ = [
     "ewma",
     "gaussian_observation_score",
     "load_checkpoint",
+    "offline_changepoints",
+    "online_mean_changes",
+    "past_subsequence_scores",
     "pca_scores",
     "save_checkpoint",
+    "welch_features",
 ]

@@ -20,6 +20,8 @@ classifiers = [
 ]
 [project.optional-dependencies]
 classical = ["scikit-learn>=1.4"]
+signal = ["scipy>=1.10"]
+timeseries = ["stumpy>=1.14.1", "ruptures>=1.1.10", "river>=0.27,<0.28"]
 dev = ["build>=1.2", "pytest>=8", "ruff>=0.11"]
 
 [project.urls]
