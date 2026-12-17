@@ -137,3 +137,11 @@ python examples/temporal_monitoring.py
 
 The [temporal monitoring notebook](examples/temporal_monitoring.ipynb)
 walks through each comparison. [Temporal monitoring guide](docs/temporal-monitoring.md)
+
+## Joint sensor scores and equipment transfer
+
+Use `gaussian_innovation_scores` with joint observation predictions and
+covariance to score correlated channels while handling partial observations.
+The [state and equipment-transfer guide](docs/state-and-transfer.md) includes
+Kalman-filter monitoring, normal-response GP monitoring on tables, and a
+cycle-level hydraulic example.
