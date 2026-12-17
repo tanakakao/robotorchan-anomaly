@@ -6,11 +6,13 @@ import pytest
 from robotorchan_anomaly import (
     EventTracker,
     RankCalibrator,
+    calibrated_physics_scores,
     classification_model_scores,
     gaussian_model_scores,
     gaussian_observation_score,
     heteroskedastic_model_scores,
     joint_gaussian_model_scores,
+    physical_parameter_shift_scores,
     rank_label_requests,
     robust_model_scores,
 )
@@ -551,3 +553,105 @@ def test_normal_reference_features_and_native_active_label_loop():
     scores = classification_model_scores(updated, features[remaining], anomaly_labels=(1,))
     assert scores.shape == (len(remaining),)
     assert ((scores >= 0) & (scores <= 1)).all()
+
+
+def test_calibrated_physics_scores_include_parameter_and_observation_uncertainty():
+    from robotorchan.physics import GaussianCalibration, fit_calibration_map
+
+    x = torch.linspace(0.1, 1, 8, dtype=torch.float64).unsqueeze(-1)
+    y = 2 * x[:, 0]
+
+    def physical(inputs, theta):
+        return theta[0] * inputs[:, 0]
+
+    def kernel(left, right, theta):
+        return 0.01 * (-(left - right.mT).square()).exp()
+
+    calibration = GaussianCalibration(
+        x, y, physical, kernel, 0.02, lambda theta: -theta.square().sum() / 20
+    )
+    fit = fit_calibration_map(calibration, x.new_ones(1))
+    samples = fit.mode + x.new_tensor([[-0.2], [0.0], [0.2]])
+    query = x.new_tensor([[0.15], [0.45], [0.85]])
+    noise = x.new_tensor([[0.03], [0.04], [0.05]])
+    with torch.no_grad():
+        predictions = [calibration.conditional_prediction(query, theta) for theta in samples]
+        means = torch.stack([p.mean for p in predictions])
+        mean = means.mean(dim=0).unsqueeze(-1)
+        conditional = torch.stack([p.variance for p in predictions]).mean(dim=0)
+        parameter = means.var(dim=0, unbiased=False)
+        variance = (conditional + parameter).unsqueeze(-1) + noise
+        observations = mean + 3 * variance.sqrt()
+    observations[1] = float("nan")
+    result = calibrated_physics_scores(
+        calibration, samples, query, observations, observation_variance=noise
+    )
+    torch.testing.assert_close(result[[0, 2]], torch.full_like(result[[0, 2]], 3))
+    assert torch.isnan(result[1]).all()
+    assert parameter.max() > 0
+    actual = calibrated_physics_scores(
+        calibration, samples, query, observations, observation_variance=noise, method="nlpd"
+    )
+    expected = gaussian_observation_score(
+        observations, mean=mean, variance=variance, method="nlpd"
+    )
+    torch.testing.assert_close(actual, expected, equal_nan=True)
+    assert not actual.requires_grad
+    with pytest.raises(ValueError, match="positive"):
+        calibrated_physics_scores(
+            calibration, samples, query, observations, observation_variance=-1
+        )
+
+
+def test_physical_parameter_shift_matches_independent_gaussian_difference():
+    from torch.distributions import MultivariateNormal
+
+    mean = torch.tensor([1., 2.], dtype=torch.float64)
+    cov = mean.new_tensor([[0.2, 0.1], [0.1, 0.3]])
+    reference = MultivariateNormal(mean, cov)
+    current = MultivariateNormal(mean + mean.new_tensor([0.5, -0.5]), cov * 2)
+    result = physical_parameter_shift_scores(reference, current)
+    delta = current.mean - reference.mean
+    total = reference.covariance_matrix + current.covariance_matrix
+    np.testing.assert_allclose(result.delta, delta.numpy())
+    np.testing.assert_allclose(result.absolute_z, (delta.abs() / total.diag().sqrt()).numpy())
+    np.testing.assert_allclose(result.nis, (delta @ torch.linalg.solve(total, delta)).item())
+    assert physical_parameter_shift_scores(reference, reference).nis == 0
+    with pytest.raises(ValueError, match="unbatched"):
+        physical_parameter_shift_scores(reference, current.expand((2,)))
+
+
+def test_native_physical_calibration_detects_shift_in_identifiable_parameters():
+    from robotorchan.physics import (
+        GaussianCalibration,
+        calibration_identifiability,
+        calibration_laplace,
+        fit_calibration_map,
+    )
+
+    x = torch.linspace(-1, 1, 12, dtype=torch.float64).unsqueeze(-1)
+    true = x.new_tensor([2.0, 1.0])
+
+    def physical(inputs, theta):
+        return theta[0] * inputs[:, 0] + theta[1]
+
+    def kernel(left, right, theta):
+        return 0.005 * (-(left - right.mT).square()).exp()
+
+    def posterior(observed):
+        calibration = GaussianCalibration(
+            x, observed, physical, kernel, 0.01, lambda t: -t.square().sum() / 20
+        )
+        mode = fit_calibration_map(calibration, x.new_zeros(2)).mode
+        return calibration_laplace(calibration, mode)
+
+    assert calibration_identifiability(lambda t: physical(x, t), true).rank == 2
+    reference = posterior(physical(x, true))
+    healthy = posterior(physical(x, true + x.new_tensor([0.01, 0.01])))
+    fault = posterior(physical(x, true + x.new_tensor([1.0, 0.0])))
+    healthy_shift = physical_parameter_shift_scores(reference, healthy)
+    fault_shift = physical_parameter_shift_scores(reference, fault)
+    assert fault_shift.nis > healthy_shift.nis
+    assert fault_shift.absolute_z[0] > 3
+    assert fault_shift.absolute_z[0] > fault_shift.absolute_z[1]
+    assert fault_shift.delta[0] > 0

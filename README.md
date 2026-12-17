@@ -289,6 +289,58 @@ at matched inspection budgets and evaluate on an untouched test population.
 The integration test exercises one acquisition/refit round on synthetic data,
 not a claim of superior label efficiency.
 
+### Physics-informed monitoring and parameter diagnosis
+
+A normal-response GP with robotorchan's `PhysicsMean`, physical kernels or
+a frozen simulator correction already works with the Gaussian scoring API
+above, provided its observation posterior obeys that contract.
+
+When using robotorchan's Bayesian physical calibration instead, score
+measurements with both discrepancy and calibration-parameter uncertainty:
+
+```python
+from robotorchan_anomaly import calibrated_physics_scores
+
+# calibration: fitted robotorchan GaussianCalibration on normal training data.
+# parameter_samples: retained joint posterior draws in inference coordinates.
+scores = calibrated_physics_scores(
+    calibration, parameter_samples, X_test, y_test,
+    observation_variance=measurement_variance,
+)
+```
+
+The adapter calls native `calibration_predictive_moments` and adds new
+measurement noise once, in squared physical output units. The optional NLPD
+is a Gaussian moment approximation to the predictive mixture; calibrate
+scores on held-out normal observations using the existing RankCalibrator.
+Keep the reference frozen before scoring. Large prediction sets should be
+chunked because native calibration builds full conditional covariances.
+
+For diagnosis, independently fit the same physical calibration model on a
+normal window and on a current window. Use native MAP/Laplace or a validated
+Gaussian variational posterior:
+
+```python
+from robotorchan_anomaly import physical_parameter_shift_scores
+
+shift = physical_parameter_shift_scores(normal_posterior, current_posterior)
+shift.delta       # signed change, in the supplied inference coordinates
+shift.absolute_z  # marginal change relative to combined uncertainty
+shift.nis         # joint covariance-aware discrepancy
+```
+
+This compares independent posterior draws, not a frequentist change test.
+The current-window diagnostic uses current observations and must not be
+reported as a pre-observation predictive residual. Use compatible parameter
+ordering, units, priors and window sizes. Check identifiability with
+robotorchan's `calibration_identifiability` and inspect prior sensitivity,
+model discrepancy and sensor support before interpreting a parameter shift.
+An unidentifiable or confounded change is not evidence for a unique fault.
+Calibrate alarm thresholds on comparable independent normal windows; a
+parameter score is not the probability of a fault. Correlated posterior
+draws and non-Gaussian parameter comparisons are not supported by this
+adapter.
+
 The [GP monitoring notebook](examples/gp_observation_monitoring.ipynb) compares
 ordinary GP, a physics mean GP, and quadratic Ridge with the same normal
 training and calibration data. It then produces an alarm event and detection
