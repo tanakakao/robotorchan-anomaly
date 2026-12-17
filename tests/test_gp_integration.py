@@ -320,12 +320,7 @@ def test_multitask_model_joint_scores_match_observation_posterior():
 
 @pytest.mark.parametrize("family", ["pca", "pls", "random_projection", "variational"])
 def test_reduced_and_variational_gp_scores_in_original_units(family):
-    from robotorchan.models import (
-        PCAGP,
-        PLSGP,
-        RandomProjectionGP,
-        SingleTaskVariationalGP,
-    )
+    from robotorchan.models import PCAGP, PLSGP, RandomProjectionGP, SingleTaskVariationalGP
 
     generator = torch.Generator().manual_seed(78)
     x = torch.rand((32, 8), generator=generator, dtype=torch.float64)
