@@ -133,6 +133,39 @@ semantics in calibration and test. The adapter does not fit or update models,
 infer input support, or apply to non-Gaussian likelihoods and classifiers.
 The base install remains NumPy-only; use the optional GP environment below.
 
+### Input-dependent noise and robust regression
+
+Use the fitted robotorchan models directly; the anomaly package does not
+duplicate their inference. Each score needs an independent normal reference.
+
+```python
+from robotorchan_anomaly import heteroskedastic_model_scores, robust_model_scores
+
+# Fitted HeteroskedasticSingleTaskGP or JointHeteroskedasticSingleTaskGP:
+scores = heteroskedastic_model_scores(heteroskedastic_model, X_test, y_test)
+
+# Fitted StudentTSingleTaskGP or ContaminatedSingleTaskGP:
+scores = robust_model_scores(robust_model, X_test, y_test, method="nlpd")
+# For a contamination model only, the upstream plug-in diagnostic is also available:
+diagnostic = robust_model_scores(
+    contaminated_model, X_test, y_test, method="contamination_probability"
+)
+```
+
+The heteroskedastic path adds the public predicted observation variance in
+original units to the latent variance once. For uncertain log-noise this is
+a Gaussian moment approximation. Robust NLPD integrates the non-Gaussian
+observation likelihood over the latent Gaussian marginal: exactly for a
+two-Gaussian mixture and by Gauss-Hermite quadrature for Student-t. Increase
+`quadrature_points` up to 128 and compare results when accuracy is uncertain.
+The plug-in contamination diagnostic is not a calibrated fault probability.
+These adapters preserve missing observations and the caller's tensor dtype
+and device; the robust path currently accepts scalar SingleTask models.
+Use `RankCalibrator` with held-out normal scores of the same method.
+The ordinary Gaussian adapter rejects these specialized noise models rather
+than accidentally treating their latent or auxiliary Gaussian distributions
+as the observation distribution. Classifiers use a separate contract.
+
 The [GP monitoring notebook](examples/gp_observation_monitoring.ipynb) compares
 ordinary GP, a physics mean GP, and quadratic Ridge with the same normal
 training and calibration data. It then produces an alarm event and detection

@@ -8,6 +8,8 @@ from robotorchan_anomaly import (
     RankCalibrator,
     gaussian_model_scores,
     gaussian_observation_score,
+    heteroskedastic_model_scores,
+    robust_model_scores,
 )
 
 torch = pytest.importorskip("torch")
@@ -169,3 +171,90 @@ def test_gaussian_model_scores_reject_ambiguous_inputs():
         gaussian_model_scores(model, x, x, observation_noise=-torch.ones_like(x))
     with pytest.raises(ValueError, match="same shape"):
         gaussian_model_scores(model, x, torch.cat([x, x], dim=-1))
+
+
+def test_heteroskedastic_model_scores_use_original_noise_once():
+    from robotorchan.models import HeteroskedasticSingleTaskGP
+
+    grid = torch.linspace(0, 1, 6, dtype=torch.float64).unsqueeze(-1)
+    x = grid.repeat_interleave(3, dim=0)
+    noise = (0.1 + grid).repeat_interleave(3, dim=0)
+    y = 5 + 3 * x + noise * x.new_tensor([-1, 0, 1]).repeat(6).unsqueeze(-1)
+    model = HeteroskedasticSingleTaskGP(x, y)
+    model.fit(iterations=1, optimizer_kwargs={"options": {"maxiter": 30}})
+    model.eval()
+    query = grid[:4]
+    with torch.no_grad():
+        posterior = model.posterior(query, observation_noise=False)
+        noise = model.predicted_noise(query)
+        observation = posterior.mean + 2 * (posterior.variance + noise).sqrt()
+    observation[1] = float("nan")
+    actual = heteroskedastic_model_scores(model, query, observation)
+    torch.testing.assert_close(actual[[0, 2, 3]], torch.full_like(actual[[0, 2, 3]], 2))
+    assert torch.isnan(actual[1]).all()
+    with pytest.raises(ValueError, match="heteroskedastic_model_scores"):
+        gaussian_model_scores(model, query, observation)
+
+
+def test_contaminated_model_scores_integrate_latent_uncertainty():
+    from robotorchan.models import ContaminatedSingleTaskGP
+
+    x = torch.linspace(0, 1, 12, dtype=torch.float64).unsqueeze(-1)
+    model = ContaminatedSingleTaskGP(x, x.sin(), num_inducing=5).to(x)
+    model.fit(steps=3)
+    query = x[:4]
+    with torch.no_grad():
+        posterior = model.posterior(query, observation_noise=False)
+        y = posterior.mean + x.new_tensor([[0], [0.2], [1], [2]])
+        inlier = torch.distributions.Normal(
+            posterior.mean, (posterior.variance + model.inlier_scale**2).sqrt()
+        )
+        outlier = torch.distributions.Normal(
+            posterior.mean, (posterior.variance + model.outlier_scale**2).sqrt()
+        )
+        pi = model.contamination_probability
+        expected = -((1 - pi) * inlier.log_prob(y).exp() + pi * outlier.log_prob(y).exp()).log()
+        diagnostic = model.contamination_diagnostic(query, y)
+    torch.testing.assert_close(robust_model_scores(model, query, y), expected)
+    torch.testing.assert_close(
+        robust_model_scores(model, query, y, method="contamination_probability"), diagnostic
+    )
+    y[1] = float("nan")
+    assert torch.isnan(robust_model_scores(model, query, y)[1]).all()
+    with pytest.raises(TypeError, match="Gaussian regression"):
+        gaussian_model_scores(model, query, y)
+
+
+def test_student_t_model_scores_match_numerical_predictive_density():
+    from robotorchan.models import StudentTSingleTaskGP
+    from scipy.integrate import quad
+    from scipy.stats import norm, t
+
+    x = torch.linspace(0, 1, 12, dtype=torch.float64).unsqueeze(-1)
+    model = StudentTSingleTaskGP(x, x.sin(), num_inducing=5).to(x)
+    model.fit(steps=3)
+    query = x[:3]
+    with torch.no_grad():
+        posterior = model.posterior(query, observation_noise=False)
+        y = posterior.mean + x.new_tensor([[0], [0.5], [2]])
+        df = model.likelihood.deg_free.item()
+        scale = model.likelihood.noise.sqrt().item()
+        mean = posterior.mean.squeeze(-1).tolist()
+        std = posterior.variance.sqrt().squeeze(-1).tolist()
+    expected = []
+    for value, mu, sigma in zip(y.squeeze(-1).tolist(), mean, std, strict=True):
+        density = quad(
+            lambda z: norm.pdf(z) * t.pdf(value, df, loc=mu + sigma * z, scale=scale),
+            -12,
+            12,
+        )[0]
+        expected.append(-np.log(density))
+    actual = robust_model_scores(model, query, y, quadrature_points=128)
+    torch.testing.assert_close(
+        actual.squeeze(-1), x.new_tensor(expected), rtol=2e-3, atol=2e-3
+    )
+    assert not actual.requires_grad
+    with pytest.raises(ValueError, match="contamination-mixture"):
+        robust_model_scores(model, query, y, method="contamination_probability")
+    with pytest.raises(TypeError, match="Gaussian regression"):
+        gaussian_model_scores(model, query, y)
