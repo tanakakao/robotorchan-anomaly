@@ -239,6 +239,56 @@ appropriate, assess false positives and missed faults, and screen unsupported
 inputs separately. A classifier trained on known faults does not reliably
 detect unseen fault types just because it is probabilistic.
 
+### Active inspection with few labelled faults
+
+Use normal-only scores as additional classifier features when confirmed
+fault labels are scarce. For example, fit a MAD detector or a normal-response
+GP on separate normal training data, freeze it, and append its score to each
+labelled and unlabelled row in the same feature representation. Fit the native
+robotorchan classifier only on confirmed labels. This is a hybrid
+normal-reference / supervised approach, not graph-based semi-supervised
+learning or automatic pseudo-labelling.
+
+```python
+from robotorchan.acquisition import BALD
+from robotorchan_anomaly import rank_label_requests
+
+# classifier was fitted on confirmed labelled rows; X_pool uses the same
+# original features plus frozen normal-reference score(s).
+classifier.eval()
+requests = rank_label_requests(
+    BALD(classifier),
+    X_pool,
+    request_ids=pool_ids,
+    costs=inspection_costs,
+    delays=inspection_delays,
+    budget=remaining_budget,
+    max_delay=allowed_delay,
+    pending_ids=pending_inspections,
+)
+# Request only the next feasible label, then use the actual inspection result
+# to update the labelled set and refit the native classifier.
+```
+
+Any native acquisition with one finite nonnegative utility per q=1 candidate
+can be passed, including PredictiveEntropy. The adapter filters by budget,
+delay and pending IDs before evaluating the acquisition, then reuses
+`rank_observations` to rank by utility per cost. The ordered results are
+alternatives for **one** next request, not an affordable batch. Pending IDs
+exclude duplicates but do not provide fantasy conditioning. BALD measures
+information about model parameters, not failure probability or guaranteed
+precision improvement.
+
+If confirmed data do not yet contain enough classes to train a classifier,
+start by inspecting candidates from the normal-only score ranking. Do not
+treat unlabelled records as normal or high scores as confirmed fault labels.
+Keep probability calibration, normal-reference calibration, and final
+evaluation separate from active selection; after refitting, recalibrate
+using a held-out reference for the new scoring procedure. Compare policies
+at matched inspection budgets and evaluate on an untouched test population.
+The integration test exercises one acquisition/refit round on synthetic data,
+not a claim of superior label efficiency.
+
 The [GP monitoring notebook](examples/gp_observation_monitoring.ipynb) compares
 ordinary GP, a physics mean GP, and quadratic Ridge with the same normal
 training and calibration data. It then produces an alarm event and detection
