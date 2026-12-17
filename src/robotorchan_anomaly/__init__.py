@@ -14,7 +14,7 @@ from .evaluation import (
 )
 from .events import AlarmEvent, EventTracker, EventUpdate
 from .innovations import InnovationScores, gaussian_innovation_scores
-from .observation import ObservationCandidate, rank_observations
+from .observation import ObservationCandidate, rank_label_requests, rank_observations
 from .persistence import load_checkpoint, save_checkpoint
 from .predictive import (
     gaussian_model_scores,
@@ -55,6 +55,7 @@ __all__ = [
     "online_mean_changes",
     "past_subsequence_scores",
     "pca_scores",
+    "rank_label_requests",
     "rank_observations",
     "robust_model_scores",
     "save_checkpoint",

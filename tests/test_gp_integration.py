@@ -11,6 +11,7 @@ from robotorchan_anomaly import (
     gaussian_observation_score,
     heteroskedastic_model_scores,
     joint_gaussian_model_scores,
+    rank_label_requests,
     robust_model_scores,
 )
 
@@ -446,3 +447,107 @@ def test_classification_scores_reject_invalid_probabilities_and_labels():
     model.train()
     with pytest.raises(ValueError, match="evaluation mode"):
         classification_model_scores(model, x, anomaly_labels=(1,))
+
+
+def test_rank_label_requests_filters_and_preserves_native_utility():
+    from robotorchan_anomaly import ObservationCandidate, rank_observations
+
+    calls = []
+
+    def acquisition(X):
+        calls.append(X.clone())
+        return X[:, 0, 0]
+
+    x = torch.tensor([[0.4], [0.9], [0.8], [0.7], [0.0], [0.5]])
+    ids = ["a", "pending", "costly", "late", "zero", "b"]
+    costs = [1, 1, 4, 1, 1, 2]
+    delays = [0, 0, 0, 5, 0, 1]
+    result = rank_label_requests(
+        acquisition, x, request_ids=ids, costs=costs, delays=delays,
+        budget=2, max_delay=1, pending_ids=["pending"],
+    )
+    expected = rank_observations(
+        [ObservationCandidate(i, float(s), c, d) for i, s, c, d in zip(
+            ids, x[:, 0], costs, delays, strict=True
+        )],
+        budget=2, max_delay=1, pending_ids=["pending"],
+    )
+    assert result == expected
+    assert len(calls) == 1
+    torch.testing.assert_close(calls[0], x[[0, 4, 5]].unsqueeze(-2))
+    assert rank_label_requests(
+        acquisition, x, request_ids=ids, costs=costs, delays=delays,
+        budget=0, max_delay=1,
+    ) == []
+    assert len(calls) == 1
+
+
+def test_rank_label_requests_validates_metadata_and_utility():
+    x = torch.ones((2, 1))
+    kwargs = dict(request_ids=["a", "b"], costs=[1, 1], delays=[0, 0], budget=2, max_delay=1)
+    with pytest.raises(ValueError, match="align"):
+        rank_label_requests(lambda X: X[:, 0, 0], x[:1], **kwargs)
+    with pytest.raises(ValueError, match="one utility"):
+        rank_label_requests(lambda X: X, x, **kwargs)
+    with pytest.raises(ValueError, match="nonnegative"):
+        rank_label_requests(lambda X: -X[:, 0, 0], x, **kwargs)
+    with pytest.raises(ValueError, match="unique"):
+        rank_label_requests(
+            lambda X: X[:, 0, 0], x, **(kwargs | {"request_ids": ["a", "a"]})
+        )
+
+
+def test_normal_reference_features_and_native_active_label_loop():
+    from robotorchan.acquisition import BALD, PredictiveEntropy
+    from robotorchan.models.classification import BinarySingleTaskGPClassifier
+
+    from robotorchan_anomaly import MADDetector, ObservationCandidate, rank_observations
+
+    torch.manual_seed(12)
+    # Train a normal-only feature scorer on separate reference rows.
+    reference = np.linspace(-0.3, 0.3, 31).reshape(-1, 1)
+    detector = MADDetector().fit(reference)
+    raw = np.array([-0.25, 0.1, 0.2, 0.8, 1.1, 1.4, 0.05, 0.6]).reshape(-1, 1)
+    features = torch.tensor(
+        np.column_stack([raw[:, 0], detector.score_samples(raw)]), dtype=torch.float64
+    )
+    # Only these labels are initially available to the classifier.
+    labelled = [0, 3]
+    labels = torch.tensor([0, 1], dtype=torch.long)
+    pool = [1, 2, 4, 5, 6, 7]
+    model = BinarySingleTaskGPClassifier(features[labelled], labels, inducing_points=2)
+    model.fit(epochs=3)
+    model.eval()
+    ids = [str(i) for i in pool]
+    costs = [1, 2, 1, 1, 1, 2]
+    delays = [0] * len(pool)
+    for acquisition in (BALD(model), PredictiveEntropy(model)):
+        with torch.no_grad():
+            utility = acquisition(features[pool].unsqueeze(-2))
+        expected = rank_observations(
+            [ObservationCandidate(i, float(s), c, d) for i, s, c, d in zip(
+                ids, utility, costs, delays, strict=True
+            )],
+            budget=2, max_delay=1,
+        )
+        requests = rank_label_requests(
+            acquisition, features[pool], request_ids=ids, costs=costs,
+            delays=delays, budget=2, max_delay=1,
+        )
+        assert [r.request_id for r in requests] == [r.request_id for r in expected]
+        np.testing.assert_allclose([r.score for r in requests], [r.score for r in expected])
+    assert requests
+    selected = int(requests[0].request_id)
+    # Simulate one external inspection, not a pseudo-label from the score.
+    confirmed_label = int(raw[selected, 0] > 0.5)
+    updated = BinarySingleTaskGPClassifier(
+        features[labelled + [selected]],
+        torch.cat([labels, labels.new_tensor([confirmed_label])]),
+        inducing_points=3,
+    )
+    updated.fit(epochs=3)
+    updated.eval()
+    remaining = [i for i in pool if i != selected]
+    scores = classification_model_scores(updated, features[remaining], anomaly_labels=(1,))
+    assert scores.shape == (len(remaining),)
+    assert ((scores >= 0) & (scores <= 1)).all()
