@@ -1,0 +1,613 @@
+{
+  "protocol": 1,
+  "python": "3.12.16",
+  "dependencies": {
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.10.0",
+    "pyod": "3.6.10",
+    "torch": "2.10.0+cpu",
+    "robotorchan-anomaly": "0.1.0"
+  },
+  "alpha": 0.02,
+  "samples_per_seed": {
+    "fit": 256,
+    "calibration": 399,
+    "normal_test": 160,
+    "fault_test": 80
+  },
+  "cases": [
+    {
+      "seed": 0,
+      "scenario": "table",
+      "methods": {
+        "MAD": {
+          "average_precision": 0.49013535953180676,
+          "false_alerts": 0,
+          "fault_alerts": 3
+        },
+        "MAD + EVT": {
+          "average_precision": 0.49013535953180676,
+          "false_alerts": 0,
+          "fault_alerts": 4,
+          "threshold": 1.854445018692746,
+          "exceedances": 60,
+          "shape": -0.4628702048964224
+        },
+        "PCA SPE": {
+          "average_precision": 0.47673886585304687,
+          "false_alerts": 1,
+          "fault_alerts": 2
+        },
+        "PyOD ECOD, single-row": {
+          "average_precision": 0.48910160105993017,
+          "false_alerts": 1,
+          "fault_alerts": 2,
+          "changed_rows_in_batch": 240
+        },
+        "PyOD autoencoder": {
+          "average_precision": 0.45971755707006545,
+          "false_alerts": 4,
+          "fault_alerts": 2
+        }
+      }
+    },
+    {
+      "seed": 0,
+      "scenario": "image features",
+      "methods": {
+        "MAD": {
+          "average_precision": 0.3182786698185814,
+          "false_alerts": 2,
+          "fault_alerts": 2
+        },
+        "MAD + EVT": {
+          "average_precision": 0.3182786698185814,
+          "false_alerts": 3,
+          "fault_alerts": 2,
+          "threshold": 2.8299202905436447,
+          "exceedances": 60,
+          "shape": -0.1959101529467342
+        },
+        "PCA SPE": {
+          "average_precision": 0.3175037363198249,
+          "false_alerts": 6,
+          "fault_alerts": 3
+        },
+        "PyOD ECOD, single-row": {
+          "average_precision": 0.28330943999802105,
+          "false_alerts": 3,
+          "fault_alerts": 2,
+          "changed_rows_in_batch": 240
+        },
+        "PyOD autoencoder": {
+          "average_precision": 0.30585083900339055,
+          "false_alerts": 4,
+          "fault_alerts": 2
+        }
+      }
+    },
+    {
+      "seed": 0,
+      "scenario": "audio features",
+      "methods": {
+        "MAD": {
+          "average_precision": 0.39381172875994813,
+          "false_alerts": 3,
+          "fault_alerts": 2
+        },
+        "MAD + EVT": {
+          "average_precision": 0.39381172875994813,
+          "false_alerts": 3,
+          "fault_alerts": 2,
+          "threshold": 77.85158991973891,
+          "exceedances": 60,
+          "shape": -0.9123728082773962
+        },
+        "PCA SPE": {
+          "average_precision": 1.0,
+          "false_alerts": 1,
+          "fault_alerts": 80
+        },
+        "PyOD ECOD, single-row": {
+          "average_precision": 0.6887866231006898,
+          "false_alerts": 2,
+          "fault_alerts": 9,
+          "changed_rows_in_batch": 240
+        },
+        "PyOD autoencoder": {
+          "average_precision": 1.0,
+          "false_alerts": 1,
+          "fault_alerts": 80
+        }
+      }
+    },
+    {
+      "seed": 1,
+      "scenario": "table",
+      "methods": {
+        "MAD": {
+          "average_precision": 0.39732396799051284,
+          "false_alerts": 2,
+          "fault_alerts": 1
+        },
+        "MAD + EVT": {
+          "average_precision": 0.39732396799051284,
+          "false_alerts": 3,
+          "fault_alerts": 3,
+          "threshold": 2.1853122640709874,
+          "exceedances": 60,
+          "shape": -0.3775804373684154
+        },
+        "PCA SPE": {
+          "average_precision": 0.40690382730814834,
+          "false_alerts": 1,
+          "fault_alerts": 3
+        },
+        "PyOD ECOD, single-row": {
+          "average_precision": 0.4269680136938029,
+          "false_alerts": 1,
+          "fault_alerts": 2,
+          "changed_rows_in_batch": 240
+        },
+        "PyOD autoencoder": {
+          "average_precision": 0.4357238691843264,
+          "false_alerts": 7,
+          "fault_alerts": 5
+        }
+      }
+    },
+    {
+      "seed": 1,
+      "scenario": "image features",
+      "methods": {
+        "MAD": {
+          "average_precision": 0.4038532728265056,
+          "false_alerts": 0,
+          "fault_alerts": 1
+        },
+        "MAD + EVT": {
+          "average_precision": 0.4038532728265056,
+          "false_alerts": 0,
+          "fault_alerts": 1,
+          "threshold": 3.6081362188146207,
+          "exceedances": 60,
+          "shape": 0.0015187303418571206
+        },
+        "PCA SPE": {
+          "average_precision": 0.36609628783505277,
+          "false_alerts": 1,
+          "fault_alerts": 1
+        },
+        "PyOD ECOD, single-row": {
+          "average_precision": 0.33307024566459875,
+          "false_alerts": 0,
+          "fault_alerts": 0,
+          "changed_rows_in_batch": 240
+        },
+        "PyOD autoencoder": {
+          "average_precision": 0.3853532711928015,
+          "false_alerts": 0,
+          "fault_alerts": 1
+        }
+      }
+    },
+    {
+      "seed": 1,
+      "scenario": "audio features",
+      "methods": {
+        "MAD": {
+          "average_precision": 0.3551383073910399,
+          "false_alerts": 5,
+          "fault_alerts": 2
+        },
+        "MAD + EVT": {
+          "average_precision": 0.3551383073910399,
+          "false_alerts": 4,
+          "fault_alerts": 1,
+          "threshold": 66.6425678924307,
+          "exceedances": 60,
+          "shape": -1.2060500490452672
+        },
+        "PCA SPE": {
+          "average_precision": 0.9995481927710843,
+          "false_alerts": 3,
+          "fault_alerts": 79
+        },
+        "PyOD ECOD, single-row": {
+          "average_precision": 0.573769684555168,
+          "false_alerts": 6,
+          "fault_alerts": 7,
+          "changed_rows_in_batch": 240
+        },
+        "PyOD autoencoder": {
+          "average_precision": 0.9995481934981889,
+          "false_alerts": 3,
+          "fault_alerts": 79
+        }
+      }
+    },
+    {
+      "seed": 2,
+      "scenario": "table",
+      "methods": {
+        "MAD": {
+          "average_precision": 0.42107343177612977,
+          "false_alerts": 1,
+          "fault_alerts": 1
+        },
+        "MAD + EVT": {
+          "average_precision": 0.42107343177612977,
+          "false_alerts": 3,
+          "fault_alerts": 1,
+          "threshold": 1.7417317383657511,
+          "exceedances": 60,
+          "shape": -0.29102327152619545
+        },
+        "PCA SPE": {
+          "average_precision": 0.40726689220587836,
+          "false_alerts": 4,
+          "fault_alerts": 1
+        },
+        "PyOD ECOD, single-row": {
+          "average_precision": 0.40626406911836394,
+          "false_alerts": 3,
+          "fault_alerts": 1,
+          "changed_rows_in_batch": 240
+        },
+        "PyOD autoencoder": {
+          "average_precision": 0.4535028566748884,
+          "false_alerts": 5,
+          "fault_alerts": 3
+        }
+      }
+    },
+    {
+      "seed": 2,
+      "scenario": "image features",
+      "methods": {
+        "MAD": {
+          "average_precision": 0.36669750815307933,
+          "false_alerts": 2,
+          "fault_alerts": 0
+        },
+        "MAD + EVT": {
+          "average_precision": 0.36669750815307933,
+          "false_alerts": 2,
+          "fault_alerts": 1,
+          "threshold": 3.0726924803753466,
+          "exceedances": 60,
+          "shape": -0.1715173815575704
+        },
+        "PCA SPE": {
+          "average_precision": 0.33974099515730405,
+          "false_alerts": 4,
+          "fault_alerts": 0
+        },
+        "PyOD ECOD, single-row": {
+          "average_precision": 0.3224181598800646,
+          "false_alerts": 3,
+          "fault_alerts": 0,
+          "changed_rows_in_batch": 240
+        },
+        "PyOD autoencoder": {
+          "average_precision": 0.3480354330039363,
+          "false_alerts": 4,
+          "fault_alerts": 1
+        }
+      }
+    },
+    {
+      "seed": 2,
+      "scenario": "audio features",
+      "methods": {
+        "MAD": {
+          "average_precision": 0.4903858024535352,
+          "false_alerts": 0,
+          "fault_alerts": 0
+        },
+        "MAD + EVT": {
+          "average_precision": 0.4903858024535352,
+          "false_alerts": 0,
+          "fault_alerts": 0,
+          "threshold": 72.96859190360931,
+          "exceedances": 60,
+          "shape": -0.7755868228452245
+        },
+        "PCA SPE": {
+          "average_precision": 1.0,
+          "false_alerts": 3,
+          "fault_alerts": 80
+        },
+        "PyOD ECOD, single-row": {
+          "average_precision": 0.781024031815369,
+          "false_alerts": 1,
+          "fault_alerts": 5,
+          "changed_rows_in_batch": 240
+        },
+        "PyOD autoencoder": {
+          "average_precision": 1.0,
+          "false_alerts": 2,
+          "fault_alerts": 80
+        }
+      }
+    },
+    {
+      "seed": 3,
+      "scenario": "table",
+      "methods": {
+        "MAD": {
+          "average_precision": 0.3959799279765425,
+          "false_alerts": 1,
+          "fault_alerts": 0
+        },
+        "MAD + EVT": {
+          "average_precision": 0.3959799279765425,
+          "false_alerts": 0,
+          "fault_alerts": 0,
+          "threshold": 2.2993030684827263,
+          "exceedances": 60,
+          "shape": -0.4377250348859266
+        },
+        "PCA SPE": {
+          "average_precision": 0.40980321283418736,
+          "false_alerts": 2,
+          "fault_alerts": 2
+        },
+        "PyOD ECOD, single-row": {
+          "average_precision": 0.37241159585908357,
+          "false_alerts": 2,
+          "fault_alerts": 1,
+          "changed_rows_in_batch": 240
+        },
+        "PyOD autoencoder": {
+          "average_precision": 0.43044792194662945,
+          "false_alerts": 1,
+          "fault_alerts": 3
+        }
+      }
+    },
+    {
+      "seed": 3,
+      "scenario": "image features",
+      "methods": {
+        "MAD": {
+          "average_precision": 0.3669054924094044,
+          "false_alerts": 0,
+          "fault_alerts": 1
+        },
+        "MAD + EVT": {
+          "average_precision": 0.3669054924094044,
+          "false_alerts": 1,
+          "fault_alerts": 1,
+          "threshold": 3.4349447070002106,
+          "exceedances": 60,
+          "shape": -0.2678535791685984
+        },
+        "PCA SPE": {
+          "average_precision": 0.36516073333245624,
+          "false_alerts": 1,
+          "fault_alerts": 1
+        },
+        "PyOD ECOD, single-row": {
+          "average_precision": 0.3222432689551761,
+          "false_alerts": 1,
+          "fault_alerts": 0,
+          "changed_rows_in_batch": 240
+        },
+        "PyOD autoencoder": {
+          "average_precision": 0.35117196791934313,
+          "false_alerts": 5,
+          "fault_alerts": 2
+        }
+      }
+    },
+    {
+      "seed": 3,
+      "scenario": "audio features",
+      "methods": {
+        "MAD": {
+          "average_precision": 0.3684868987004728,
+          "false_alerts": 5,
+          "fault_alerts": 4
+        },
+        "MAD + EVT": {
+          "average_precision": 0.3684868987004728,
+          "false_alerts": 5,
+          "fault_alerts": 4,
+          "threshold": 68.93023372205127,
+          "exceedances": 60,
+          "shape": -1.1373688797848924
+        },
+        "PCA SPE": {
+          "average_precision": 0.9998456790123458,
+          "false_alerts": 5,
+          "fault_alerts": 80
+        },
+        "PyOD ECOD, single-row": {
+          "average_precision": 0.5779569256648847,
+          "false_alerts": 5,
+          "fault_alerts": 8,
+          "changed_rows_in_batch": 240
+        },
+        "PyOD autoencoder": {
+          "average_precision": 0.9998456792515,
+          "false_alerts": 4,
+          "fault_alerts": 80
+        }
+      }
+    },
+    {
+      "seed": 4,
+      "scenario": "table",
+      "methods": {
+        "MAD": {
+          "average_precision": 0.42211083728002197,
+          "false_alerts": 8,
+          "fault_alerts": 6
+        },
+        "MAD + EVT": {
+          "average_precision": 0.42211083728002197,
+          "false_alerts": 5,
+          "fault_alerts": 1,
+          "threshold": 1.9344326597800614,
+          "exceedances": 60,
+          "shape": -0.3823227573946535
+        },
+        "PCA SPE": {
+          "average_precision": 0.43407180474325613,
+          "false_alerts": 5,
+          "fault_alerts": 4
+        },
+        "PyOD ECOD, single-row": {
+          "average_precision": 0.3994597820878543,
+          "false_alerts": 8,
+          "fault_alerts": 3,
+          "changed_rows_in_batch": 240
+        },
+        "PyOD autoencoder": {
+          "average_precision": 0.5246836278497597,
+          "false_alerts": 0,
+          "fault_alerts": 7
+        }
+      }
+    },
+    {
+      "seed": 4,
+      "scenario": "image features",
+      "methods": {
+        "MAD": {
+          "average_precision": 0.41371744388206394,
+          "false_alerts": 4,
+          "fault_alerts": 2
+        },
+        "MAD + EVT": {
+          "average_precision": 0.41371744388206394,
+          "false_alerts": 4,
+          "fault_alerts": 2,
+          "threshold": 2.902955389790352,
+          "exceedances": 60,
+          "shape": -0.3680805930774601
+        },
+        "PCA SPE": {
+          "average_precision": 0.406355426232184,
+          "false_alerts": 5,
+          "fault_alerts": 3
+        },
+        "PyOD ECOD, single-row": {
+          "average_precision": 0.36634716455629,
+          "false_alerts": 4,
+          "fault_alerts": 1,
+          "changed_rows_in_batch": 240
+        },
+        "PyOD autoencoder": {
+          "average_precision": 0.38761891119017516,
+          "false_alerts": 2,
+          "fault_alerts": 1
+        }
+      }
+    },
+    {
+      "seed": 4,
+      "scenario": "audio features",
+      "methods": {
+        "MAD": {
+          "average_precision": 0.39913763233725374,
+          "false_alerts": 6,
+          "fault_alerts": 4
+        },
+        "MAD + EVT": {
+          "average_precision": 0.39913763233725374,
+          "false_alerts": 7,
+          "fault_alerts": 4,
+          "threshold": 69.34795448469329,
+          "exceedances": 60,
+          "shape": -1.1424042446675342
+        },
+        "PCA SPE": {
+          "average_precision": 1.0,
+          "false_alerts": 4,
+          "fault_alerts": 80
+        },
+        "PyOD ECOD, single-row": {
+          "average_precision": 0.6636864349033523,
+          "false_alerts": 4,
+          "fault_alerts": 13,
+          "changed_rows_in_batch": 240
+        },
+        "PyOD autoencoder": {
+          "average_precision": 1.0,
+          "false_alerts": 5,
+          "fault_alerts": 80
+        }
+      }
+    }
+  ],
+  "drift": [
+    {
+      "seed": 0,
+      "methods": {
+        "fixed": {
+          "false_alerts_after_shift": 45,
+          "fault_alerts": 33
+        },
+        "confirmed normal": {
+          "false_alerts_after_shift": 16,
+          "fault_alerts": 28
+        }
+      }
+    },
+    {
+      "seed": 1,
+      "methods": {
+        "fixed": {
+          "false_alerts_after_shift": 52,
+          "fault_alerts": 33
+        },
+        "confirmed normal": {
+          "false_alerts_after_shift": 15,
+          "fault_alerts": 20
+        }
+      }
+    },
+    {
+      "seed": 2,
+      "methods": {
+        "fixed": {
+          "false_alerts_after_shift": 46,
+          "fault_alerts": 34
+        },
+        "confirmed normal": {
+          "false_alerts_after_shift": 19,
+          "fault_alerts": 19
+        }
+      }
+    },
+    {
+      "seed": 3,
+      "methods": {
+        "fixed": {
+          "false_alerts_after_shift": 41,
+          "fault_alerts": 30
+        },
+        "confirmed normal": {
+          "false_alerts_after_shift": 19,
+          "fault_alerts": 22
+        }
+      }
+    },
+    {
+      "seed": 4,
+      "methods": {
+        "fixed": {
+          "false_alerts_after_shift": 39,
+          "fault_alerts": 31
+        },
+        "confirmed normal": {
+          "false_alerts_after_shift": 19,
+          "fault_alerts": 26
+        }
+      }
+    }
+  ]
+}

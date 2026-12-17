@@ -151,3 +151,9 @@ cycle-level hydraulic example.
 The [fault diagnosis guide](docs/fault-diagnosis.md) shows how to score individual
 mechanisms using robotorchan's known-graph GP model and choose a sensor repeat
 or label request with `rank_observations` under time and cost limits.
+
+## Release validation
+
+[Release 0.1.0 validation and maintenance](docs/release-0.1.0.md) links the
+examples, records the advanced-method comparison, and gives the full
+reproduction and build commands.

@@ -1,4 +1,6 @@
+import base64
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -62,3 +64,17 @@ def test_checkpoint_validates_identity_and_format(tmp_path):
     np.savez(path, metadata=np.frombuffer(encoded, dtype=np.uint8), reference=scores)
     with pytest.raises(ValueError, match="schema version"):
         load_checkpoint(path, **IDENTITY, **REFERENCE)
+
+
+def test_restore_original_phase2_checkpoint(tmp_path):
+    # Written with the original Phase 2 release code at 9445805c74eaf2bac3611f20aca049f4cc12ea29.
+    fixture = Path(__file__).parent / "fixtures" / "checkpoint-phase2.npz.b64"
+    path = tmp_path / "old-monitor.npz"
+    path.write_bytes(base64.b64decode(fixture.read_bytes()))
+    tracker, calibration = load_checkpoint(path, **IDENTITY, **REFERENCE)
+    replay = tracker.step("b", "alert", timestamp=1)
+    assert replay.replayed and replay.transition == "opened"
+    assert replay.event.event_id == 1
+    tracker.step("c", "normal", timestamp=2)
+    assert tracker.step("d", "normal", timestamp=3).transition == "closed"
+    np.testing.assert_allclose(calibration.p_values([98, 100]), [0.02, 0.01])

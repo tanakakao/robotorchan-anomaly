@@ -34,7 +34,13 @@ jobs:
           python -c "from pathlib import Path; import subprocess, sys; wheel = next(Path('dist').glob('*.whl')); subprocess.check_call([sys.executable, '-m', 'pip', 'install', str(wheel)])"
       - name: Check the NumPy-only install
         run: |
-          python -c "import importlib.util; import robotorchan_anomaly; assert all(importlib.util.find_spec(name) is None for name in ('sklearn', 'torch', 'botorch', 'robotorchan'))"
+          python -c "import importlib.util; import robotorchan_anomaly; assert all(importlib.util.find_spec(name) is None for name in ('sklearn', 'scipy', 'torch', 'botorch', 'robotorchan', 'pyod', 'stumpy', 'river', 'ruptures'))"
+          python examples/normal_reference.py
+      - name: Check the source distribution
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: |
+          python -m pip uninstall -y robotorchan-anomaly
+          python -m pip install dist/*.tar.gz
           python examples/normal_reference.py
       - run: python -m pip install pytest scikit-learn ruff
       - run: python -m ruff check .
@@ -61,15 +67,14 @@ jobs:
       - run: python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.10.0+cpu"
       - run: python -m pip install ".[classical]" pytest nbclient ipykernel "robotorchan @ https://github.com/tanakakao/robotorchan/archive/4b4be1857db9450dbc3761a72205c5848c6ce1af.tar.gz"
       - run: python -m pytest -q -rs tests/test_gp_integration.py tests/test_innovations.py
-      - name: Run the GP monitoring notebook
+      - name: Validate documentation and run GP notebooks
         run: |
-          python -c "import nbformat; from nbclient import NotebookClient; NotebookClient(nbformat.read('examples/gp_observation_monitoring.ipynb', as_version=4), timeout=120).execute()"
-      - name: Run the state and equipment-transfer notebook
+          python -m benchmarks.reproduce links
+          python -m benchmarks.reproduce gp
+      - name: Compare advanced scoring and calibration
         run: |
-          python -c "import nbformat; from nbclient import NotebookClient; NotebookClient(nbformat.read('examples/state_and_transfer.ipynb', as_version=4), timeout=180, resources={'metadata': {'path': 'examples'}}).execute()"
-      - name: Run the fault diagnosis notebook
-        run: |
-          python -c "import nbformat; from nbclient import NotebookClient; NotebookClient(nbformat.read('examples/fault_diagnosis.ipynb', as_version=4), timeout=180, resources={'metadata': {'path': 'examples'}}).execute()"
+          python -m pip install -r benchmarks/requirements-advanced.txt
+          python -m benchmarks.advanced --seeds "${{ inputs.full_benchmark && 5 || 1 }}" --output benchmark-smoke/advanced.json
       - name: Reproduce the benchmark smoke
         run: python -m benchmarks.run --suite all --gp --seeds "${{ inputs.full_benchmark && 10 || 1 }}" --wave-repeats 128 --output benchmark-smoke
       - uses: actions/upload-artifact@v4
@@ -84,6 +89,7 @@ jobs:
             benchmark-smoke/paired_intervals.csv
             benchmark-smoke/scores.csv.gz
             benchmark-smoke/resource.json
+            benchmark-smoke/advanced.json
           if-no-files-found: ignore
 
   temporal-integration:
@@ -100,5 +106,4 @@ jobs:
       - run: python -m pip install ".[signal,timeseries]" pytest nbclient ipykernel
       - run: python -m pytest -q -rs tests/test_temporal.py tests/test_adaptation.py
       - name: Run the temporal monitoring notebook
-        run: |
-          python -c "import nbformat; from nbclient import NotebookClient; NotebookClient(nbformat.read('examples/temporal_monitoring.ipynb', as_version=4), timeout=180, resources={'metadata': {'path': 'examples'}}).execute()"
+        run: python -m benchmarks.reproduce temporal
