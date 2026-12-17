@@ -2,6 +2,7 @@
 
 from .adaptation import ConfirmedNormalCalibrator
 from .calibration import DetectionResult, RankCalibrator
+from .classification import classification_model_scores
 from .control_charts import cusum, ewma
 from .evaluation import (
     DecisionCoverage,
@@ -39,6 +40,7 @@ __all__ = [
     "ObservationCandidate",
     "RankCalibrator",
     "TimeInterval",
+    "classification_model_scores",
     "cusum",
     "decision_coverage",
     "evaluate_events",

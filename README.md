@@ -204,6 +204,41 @@ reconstructed posteriors are not automatically treated as full Gaussian
 covariances; use their supported marginal scoring or a separately validated
 covariance adapter. Model fitting and task ordering remain caller-owned.
 
+### Supervised fault classification and severity
+
+Use a fitted robotorchan binary, multiclass or ordinal classifier directly:
+
+```python
+from robotorchan_anomaly import classification_model_scores
+
+model.eval()
+# 0 = normal, 1 = mild fault, 2 = severe fault (explicit label semantics).
+fault_probability = classification_model_scores(model, X_test, anomaly_labels=(1, 2))
+severity = classification_model_scores(
+    model, X_test, anomaly_labels=(1, 2), severity_weights={1: 1.0, 2: 5.0}
+)
+# Binary classifier: anomaly_labels=(1,) for 0=normal, 1=fault.
+# Fault type probabilities remain available through model.predict_proba(X_test),
+# in model.class_labels order.
+```
+
+The adapter calls the existing observation-space `predict_proba`, never the
+latent GP posterior. A severity score is a user-weighted expectation, not an
+assumption that ordinal class indices are equally spaced. For multiclass
+models with Monte Carlo prediction, pass model-specific prediction kwargs
+(e.g. `num_samples=512`) and check numerical stability. Use robotorchan's
+existing calibrated classifier wrappers when labelled calibration data are
+available; fit them separately from model training and test data.
+
+A supervised fault probability is not a normal-reference p-value. Optionally
+fit `RankCalibrator` on independent normal rows using the same classifier,
+fault labels, severity weights and prediction procedure, then use the
+existing alert/abstain logic. This measures rarity of the score under normal
+operation, not probability of a fault. Hold out equipment/conditions when
+appropriate, assess false positives and missed faults, and screen unsupported
+inputs separately. A classifier trained on known faults does not reliably
+detect unseen fault types just because it is probabilistic.
+
 The [GP monitoring notebook](examples/gp_observation_monitoring.ipynb) compares
 ordinary GP, a physics mean GP, and quadratic Ridge with the same normal
 training and calibration data. It then produces an alarm event and detection
