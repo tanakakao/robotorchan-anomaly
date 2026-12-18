@@ -69,7 +69,9 @@ def evaluate(manifest, root, *, include_gp=False):
         )
         reference = scorer(cal)
         scores = scorer(test)
-        result = RankCalibrator(alpha=0.05).fit(reference[np.isfinite(reference)]).detect(scores)
+        calibrator = RankCalibrator(alpha=0.05, score_id=method, profile_id="vibration-v1")
+        calibrator.fit(reference[np.isfinite(reference)])
+        result = calibrator.detect(scores)
         finite = np.isfinite(scores)
         alerts = result.decision == "alert"
         results[method] = {
