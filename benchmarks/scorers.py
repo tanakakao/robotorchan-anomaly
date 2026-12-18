@@ -1,6 +1,7 @@
 """Benchmark adapters around public estimators and scoring functions."""
 
 import numpy as np
+from sklearn.cross_decomposition import PLSRegression
 from sklearn.decomposition import PCA
 from sklearn.ensemble import IsolationForest
 from sklearn.linear_model import Ridge
@@ -15,7 +16,8 @@ SECOM_METHODS = SYNTHETIC_METHODS[:4]
 SECOM_GP_METHODS = (
     "conditional_ridge", "conditional_gp_z", "conditional_gp_nlpd",
     "multi_sensor_ridge", "multi_sensor_gp_z", "multi_sensor_gp_rms",
-    "multi_sensor_multitask_nis",
+    "multi_sensor_multitask_nis", "multi_sensor_gp_nis_matched",
+    "multi_sensor_pls_gp_z",
 )
 
 
@@ -192,8 +194,14 @@ def secom_multi_sensor_scorer(method, train, seed):
     valid &= np.isfinite(train[:, columns]).any(axis=1)
     scaler = StandardScaler().fit(fill(train)[valid])
     reducer = PCA(n_components=min(8, len(columns), int(valid.sum()) - 1), svd_solver="full")
-    features = reducer.fit_transform(scaler.transform(fill(train)[valid]))
     response = train[valid][:, targets]
+    standardized = scaler.transform(fill(train)[valid])
+    if method == "multi_sensor_pls_gp_z":
+        reducer = PLSRegression(n_components=min(8, len(columns), len(response) - 1))
+        reducer.fit(standardized, response)
+        features = reducer.transform(standardized)
+    else:
+        features = reducer.fit_transform(standardized)
     scale = response.std(axis=0)
     scale = np.where(scale > 0, scale, 1)
     if method == "multi_sensor_multitask_nis":
@@ -234,7 +242,13 @@ def secom_multi_sensor_scorer(method, train, seed):
         from robotorchan_anomaly import gaussian_model_scores
 
         torch.manual_seed(seed)
-        model = SingleTaskGP(torch.from_numpy(features), torch.from_numpy(response))
+        if method == "multi_sensor_gp_nis_matched":
+            indices = np.linspace(0, len(features) - 1, min(96, len(features)), dtype=int)
+            model = SingleTaskGP(
+                torch.from_numpy(features[indices]), torch.from_numpy(response[indices])
+            )
+        else:
+            model = SingleTaskGP(torch.from_numpy(features), torch.from_numpy(response))
         model.fit(optimizer_kwargs={"options": {"maxiter": 40}})
         model.eval()
 
@@ -252,7 +266,9 @@ def secom_multi_sensor_scorer(method, train, seed):
             values = score(
                 reducer.transform(scaler.transform(fill(x)[valid])), x[valid][:, targets]
             )
-            if method == "multi_sensor_gp_rms":
+            if method == "multi_sensor_gp_nis_matched":
+                result[valid] = np.sum(values**2, axis=1)
+            elif method == "multi_sensor_gp_rms":
                 result[valid] = np.sqrt(np.mean(values**2, axis=1))
             else:
                 result[valid] = np.max(values, axis=1)
