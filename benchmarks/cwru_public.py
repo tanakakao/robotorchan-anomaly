@@ -57,7 +57,7 @@ def acquire(root):
             load = int(name[-1])
             split = ("fit" if load < 2 else "calibration" if load == 2 else "test")
             row = {
-                "file": path.name, "source_url": link, "sample_rate": 12000,
+                "file": path.name, "source_url": link, "sample_rate": 48000 if normal else 12000,
                 "split": split if normal else "test", "fault": not normal, "load_hp": load,
             }
             if normal:
