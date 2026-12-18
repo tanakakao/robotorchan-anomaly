@@ -41,7 +41,8 @@ def acquire(root):
     for page, names in (
         ("normal-baseline-data", [f"Normal_{i}" for i in range(4)]),
         ("12k-drive-end-bearing-fault-data",
-         [f"{kind}{size}_3" for kind in ("IR", "B") for size in ("007", "014", "021")]),
+         [f"{kind}{size}_{load}" for kind in ("IR", "B")
+          for size in ("007", "014", "021") for load in range(4)]),
     ):
         url = BASE + page
         parser = Links()
@@ -74,7 +75,18 @@ def main():
     source = args.output / "raw"
     rows = acquire(source)
     manifest = convert(rows, source, args.output / "converted")
-    result = evaluate(json.loads(manifest.read_text()), manifest.parent, include_gp=args.gp)
+    records = json.loads(manifest.read_text())
+    result = {}
+    for held_out in range(4):
+        calibration = (held_out - 1) % 4
+        fold = []
+        for row in records:
+            load = row["load_hp"]
+            if row["fault"] and load != held_out:
+                continue
+            split = "test" if load == held_out else "calibration" if load == calibration else "fit"
+            fold.append(dict(row, split=split))
+        result[str(held_out)] = evaluate(fold, manifest.parent, include_gp=args.gp)
     (args.output / "results.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps(result, indent=2))
 
