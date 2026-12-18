@@ -102,3 +102,30 @@ this is a single chronological split, not evidence of field fault detection,
 RUL accuracy or superiority across datasets. AP is conditional on finite
 scores; compare abstention and recall on all labeled products alongside AP.
 No test labels are used for model fit or threshold selection.
+
+### Observed Phase 11 smoke results
+
+Source: [CI run 50196298506](https://github.com/tanakakao/robotorchan-anomaly/actions/runs/50196298506),
+head bc9b34f45ab03a4affd35423047df23fd30ffed4, artifact 17181891843.
+All eight CI jobs succeeded. The chronological SECOM test contains 297
+accepted and 17 rejected products.
+
+| Method | AP | Selected alpha | Test false alerts | Test detected |
+| --- | ---: | ---: | ---: | ---: |
+| MAD | 0.06557 | 0.02 | 8 | 0 |
+| Isolation Forest | 0.04812 | unavailable | — | — |
+| PCA SPE | 0.03791 | 0.005 | 5 | 0 |
+| PCA T2 | 0.05107 | 0.005 | 5 | 0 |
+| Conditional ridge | 0.04469 | 0.01 | 21 | 0 |
+| Conditional GP z | 0.04286 | 0.01 | 11 | 0 |
+| Conditional GP NLPD | 0.04313 | 0.01 | 13 | 0 |
+
+The three conditional methods abstained on two test rows each. Their
+fit times were approximately 0.104, 3.161 and 3.743 seconds respectively.
+GP z reduced false alerts relative to conditional ridge but did not improve
+fault recall or AP. Both GP methods exceeded the development false-alert
+cap on test. At fixed alpha 0.02, PCA SPE and T2 detected two rejects each
+but raised 123 and 125 false alerts respectively. No superiority claim is
+supported. Single-sensor residuals may not capture quality defects.
+Future evaluation should use independent datasets and predeclared
+multi-sensor scoring; do not tune on this held-out split.
