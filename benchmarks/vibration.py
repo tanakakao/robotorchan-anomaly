@@ -32,22 +32,37 @@ def waveform_features(wave, sample_rate, window=2048):
     return np.column_stack((rms, peak, *bands))
 
 
-def load_conditioned_scorer(train, loads):
+def load_conditioned_scorer(train, loads, *, joint=False, matched=False):
     """Predict log vibration features from load using independent native GPs."""
     import torch
-    from robotorchan.models import SingleTaskGP
+    from robotorchan.models import MultiTaskGP, SingleTaskGP
 
-    from robotorchan_anomaly import gaussian_model_scores
+    from robotorchan_anomaly import gaussian_model_scores, joint_gaussian_model_scores
 
     x = torch.as_tensor(loads[:, None] / 3.0, dtype=torch.double)
     y = torch.as_tensor(np.log1p(train), dtype=torch.double)
-    model = SingleTaskGP(x, y)
+    torch.manual_seed(13)
+    if joint or matched:
+        indices = np.linspace(0, len(x) - 1, min(48, len(x)), dtype=int)
+        x, y = x[indices], y[indices]
+    if joint:
+        tasks = list(range(y.shape[1]))
+        long_x = torch.cat([
+            torch.cat((x, x.new_full((len(x), 1), task)), dim=1) for task in tasks
+        ])
+        model = MultiTaskGP(
+            long_x, y.T.reshape(-1, 1), task_feature=1, output_tasks=tasks
+        )
+    else:
+        model = SingleTaskGP(x, y)
     model.fit(optimizer_kwargs={"options": {"maxiter": 40}})
     model.eval()
 
     def score(features, conditions):
         query = torch.as_tensor(conditions[:, None] / 3.0, dtype=torch.double)
         observed = torch.as_tensor(np.log1p(features), dtype=torch.double)
+        if joint:
+            return joint_gaussian_model_scores(model, query, observed).nis
         with torch.no_grad():
             z = gaussian_model_scores(model, query, observed)
         return z.square().mean(dim=-1).sqrt().cpu().numpy()
@@ -88,11 +103,16 @@ def evaluate(manifest, root, *, include_gp=False):
     if include_gp:
         methods.extend(["conditional_ridge", "conditional_gp_z"])
         if all(np.isfinite(np.concatenate(v)).all() for v in loads.values()):
-            methods.append("load_conditioned_gp")
+            methods.extend([
+                "load_conditioned_gp", "load_conditioned_gp_matched", "load_multitask_nis"
+            ])
     results = {}
     for method in methods:
-        if method == "load_conditioned_gp":
-            scorer = load_conditioned_scorer(train, np.concatenate(loads["fit"]))
+        if method.startswith("load_"):
+            scorer = load_conditioned_scorer(
+                train, np.concatenate(loads["fit"]), joint=method == "load_multitask_nis",
+                matched=method == "load_conditioned_gp_matched",
+            )
             reference = scorer(cal, np.concatenate(loads["calibration"]))
             scores = scorer(test, np.concatenate(loads["test"]))
         else:
