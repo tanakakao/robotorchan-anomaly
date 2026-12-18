@@ -211,7 +211,18 @@ def evaluate(manifest, root, *, include_gp=False, physical_features=False):
         result = calibrator.detect(scores)
         finite = np.isfinite(scores)
         alerts = result.decision == "alert"
+        recording_alert_fractions = []
+        offset = 0
+        for features, fault in groups["test"]:
+            end = offset + len(features)
+            recording_alert_fractions.append({
+                "fault": fault,
+                "windows": len(features),
+                "alert_fraction": float(alerts[offset:end].mean()),
+            })
+            offset = end
         results[method] = {
+            "recording_alert_fractions": recording_alert_fractions,
             "average_precision": float(average_precision_score(labels[finite], scores[finite]))
             if finite.any() and len(np.unique(labels[finite])) == 2 else None,
             "recall": float(alerts[labels].mean()),
