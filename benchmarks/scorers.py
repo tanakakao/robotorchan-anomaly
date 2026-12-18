@@ -313,7 +313,9 @@ def secom_supervised_scorer(method, train, labels, seed):
         model.eval()
 
         def score(x):
-            return classification_model_scores(model, torch.from_numpy(x)).numpy()
+            return classification_model_scores(
+                model, torch.from_numpy(x), anomaly_labels=(1,)
+            ).numpy()
 
     def predict(x):
         valid = np.isfinite(x[:, present]).any(axis=1)
