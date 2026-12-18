@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "robotorchan-anomaly"
-version = "0.1.0"
-description = "Anomaly scoring and normal-reference calibration for Python."
+version = "0.2.0"
+description = "Anomaly detection, predictive monitoring, and normal-reference calibration."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "BSD-3-Clause"
