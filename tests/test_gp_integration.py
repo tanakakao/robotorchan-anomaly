@@ -4,10 +4,13 @@ import numpy as np
 import pytest
 
 from robotorchan_anomaly import (
+    CausalMechanismScores,
     EventTracker,
     RankCalibrator,
     calibrated_physics_scores,
+    causal_mechanism_scores,
     classification_model_scores,
+    diagnose_causal_mechanisms,
     gaussian_model_scores,
     gaussian_observation_score,
     heteroskedastic_model_scores,
@@ -655,3 +658,74 @@ def test_native_physical_calibration_detects_shift_in_identifiable_parameters():
     assert fault_shift.absolute_z[0] > 3
     assert fault_shift.absolute_z[0] > fault_shift.absolute_z[1]
     assert fault_shift.delta[0] > 0
+
+
+def test_causal_mechanism_scores_native_scm_and_propagation():
+    from robotorchan.causal import CausalGraph, CausalObservation, GPStructuralCausalModel
+
+    names = ("load", "pressure", "flow")
+    x = np.linspace(0.05, 0.95, 16)
+    records = [
+        CausalObservation(dict(zip(names, map(float, (v, v, 0.1 + 0.8 * v)), strict=True)))
+        for v in x
+    ]
+    graph = CausalGraph.from_edges([("load", "pressure"), ("pressure", "flow")], nodes=names)
+    model = GPStructuralCausalModel(graph, records)
+    model.fit(optimizer_kwargs={"options": {"maxiter": 15}})
+    with torch.no_grad():
+        # The downstream measurement follows its mechanism at the changed parent.
+        load = torch.tensor([[0.3]], dtype=model.dtype)
+        pressure = torch.tensor([[0.8]], dtype=model.dtype)
+        downstream = model.mechanism_posterior("flow", pressure, observation_noise=True)
+        upstream = model.mechanism_posterior("pressure", load, observation_noise=True)
+        flow = downstream.mean.item()
+        expected = abs(pressure.item() - upstream.mean.item()) / upstream.variance.sqrt().item()
+    rows = np.array([
+        [0.3, 0.8, flow],
+        [0.3, np.nan, flow],
+        [0.3, 1.5, flow],
+    ])
+    result = causal_mechanism_scores(model, rows, columns=names)
+    assert result.nodes == ("pressure", "flow")
+    np.testing.assert_allclose(result.score[0], [expected, 0.0], atol=1e-6)
+    assert result.status[1].tolist() == ["missing_node_or_parent"] * 2
+    assert result.status[2].tolist() == ["scored", "parent_out_of_range"]
+    assert np.isnan(result.score[2, 1])
+    reordered = causal_mechanism_scores(model, rows[:, [2, 0, 1]], columns=(
+        "flow", "load", "pressure"
+    ))
+    np.testing.assert_allclose(reordered.score, result.score)
+    omitted = causal_mechanism_scores(model, rows[:, [0, 2]], columns=("load", "flow"))
+    assert np.isnan(omitted.score).all()
+    with pytest.raises(ValueError, match="non-root"):
+        causal_mechanism_scores(model, rows, columns=names, nodes=("load",))
+
+
+def test_causal_diagnosis_bonferroni_and_abstention():
+    nodes = ("pressure", "flow", "quality")
+    normal = np.column_stack([
+        np.linspace(0, 1, 99),
+        np.linspace(0, 1, 99),
+        np.r_[0.5, np.full(98, np.nan)],
+    ])
+    status = np.where(np.isfinite(normal), "scored", "missing_node_or_parent")
+    reference = CausalMechanismScores(nodes, normal, status)
+    observed = np.array([[4., 0.1, 9.], [np.nan, 5., np.nan], [0.97, 0.1, np.nan]])
+    eval_status = np.array([
+        ["scored", "scored", "scored"],
+        ["parent_out_of_range", "scored", "missing_node_or_parent"],
+        ["scored", "scored", "missing_node_or_parent"],
+    ])
+    evaluation = CausalMechanismScores(nodes, observed, eval_status)
+    result = diagnose_causal_mechanisms(reference, evaluation, alpha=0.05)
+    assert result.hypotheses == (("pressure",), ("flow",), ())
+    assert result.decision[0].tolist() == ["alert", "normal", "abstain"]
+    assert result.reason[0, 2] == "insufficient_calibration"
+    assert result.reason[1, 0] == "parent_out_of_range"
+    assert result.decision[2, 0] == "normal"  # p=0.04 exceeds 0.05/3
+    assert np.isnan(result.p_value[1, 0])
+    np.testing.assert_allclose(result.p_value[0, 0], 0.01)
+    with pytest.raises(ValueError, match="ordered nodes"):
+        diagnose_causal_mechanisms(reference, CausalMechanismScores(
+            nodes[::-1], observed, eval_status
+        ))

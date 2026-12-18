@@ -38,6 +38,37 @@ higher dimensional inputs can require a more specific support check. A
 misspecified graph can misattribute propagation as a local failure. Multiple
 mechanisms can exceed their thresholds at once.
 
+### Reusable mechanism diagnosis API
+
+```python
+from robotorchan_anomaly import causal_mechanism_scores, diagnose_causal_mechanisms
+
+# scm is a fitted robotorchan GPStructuralCausalModel trained on normal records.
+normal = causal_mechanism_scores(scm, normal_calibration, columns=column_names)
+current = causal_mechanism_scores(scm, current_rows, columns=column_names)
+diagnosis = diagnose_causal_mechanisms(normal, current, alpha=0.05)
+diagnosis.hypotheses  # ordered candidate local discrepancies, one tuple per row
+diagnosis.decision    # normal / alert / abstain, one column per mechanism
+diagnosis.reason      # missing / unsupported / insufficient calibration reasons
+```
+
+The scorer uses each native GP's observation posterior and its own complete
+training support, excluding records intervened on that node. It accepts
+independent observational tables with named columns; missing columns or NaN
+measurements cause abstention where required. It excludes root nodes because
+the upstream SCM uses empirical root distributions rather than GP mechanisms.
+Root monitoring can use a separately calibrated marginal detector.
+
+The diagnosis API uses independent normal scores from the same fixed model.
+The Bonferroni allocation includes all specified mechanisms even if some are
+missing. A mechanism with too few normal scores to attain its allocated
+threshold abstains. Rank p-values are not probabilities of root cause.
+The hypotheses are local deviations conditional on measured parents; hidden
+confounding, incorrect graph structure, measurement error and extrapolation
+can invalidate the interpretation. Multiple flagged mechanisms can coexist.
+Use Phase 5's native acquisition/ranking interface for additional labelled
+observations; an intervention should be selected and validated separately.
+
 ### Seeded evaluation
 
 There are 60 independent evaluation rows for each of five conditions

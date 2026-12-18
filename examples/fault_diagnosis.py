@@ -8,6 +8,7 @@ from robotorchan.causal import CausalGraph, CausalObservation, GPStructuralCausa
 from robotorchan_anomaly import (
     ObservationCandidate,
     RankCalibrator,
+    causal_mechanism_scores,
     gaussian_observation_score,
     rank_observations,
 )
@@ -53,30 +54,11 @@ def fit_mechanisms(training, *, misspecified=False):
     return model
 
 
-@torch.no_grad()
 def mechanism_scores(model, training, rows):
-    """Score each observed node given observed, in-range values of its parents."""
-    scores = np.full((len(rows), len(SENSORS)), np.nan)
-    reason = np.full(scores.shape, "missing_node_or_parent", dtype=object)
-    for j, node in enumerate(SENSORS):
-        parents = [NODES.index(parent) for parent in model.graph.parents_of(node)]
-        x = rows[:, parents]
-        y = rows[:, NODES.index(node)]
-        complete = np.isfinite(y) & np.isfinite(x).all(axis=1)
-        training_parents = training[:, parents]
-        bounds = np.quantile(training_parents, [0, 1], axis=0)
-        in_support = ((x >= bounds[0]) & (x <= bounds[1])).all(axis=1)
-        use = complete & in_support
-        reason[complete & ~in_support, j] = "parent_out_of_range"
-        reason[use, j] = ""
-        if use.any():
-            posterior = model.mechanism_posterior(
-                node, torch.as_tensor(x[use], dtype=model.dtype), observation_noise=True
-            )
-            scores[use, j] = gaussian_observation_score(
-                y[use], mean=posterior.mean[:, 0].numpy(), variance=posterior.variance[:, 0].numpy()
-            )
-    return scores, reason
+    """Score each observed node using the fitted model's own training support."""
+    result = causal_mechanism_scores(model, rows, columns=NODES, nodes=SENSORS)
+    reason = np.where(result.status == "scored", "", result.status)
+    return result.score, reason
 
 
 def detect(calibration, evaluation):
