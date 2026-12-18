@@ -50,3 +50,20 @@ transform and mean parameterization, so this is not a pure mean-function ablatio
 Nominal speeds and bearing orders are assumptions; windows and folds are not
 independent equipment trials. No test-driven selection is a validated deployment
 recommendation. Independent machines and prospective validation remain necessary.
+
+## Multi-fidelity extension
+
+Source: [run 50252443052](https://github.com/tanakakao/robotorchan-anomaly/actions/runs/50252443052),
+artifact 17207051341, results.json. Four held-out load folds, unweighted means.
+All three models achieved recall 1 in both feature configurations.
+
+| Model | Base false alarm fraction | Bearing-feature false alarm fraction |
+|---|---:|---:|
+| Matched GP | .2500 | .2627 |
+| Physics mean GP | .0551 | .0551 |
+| Multi-fidelity GP | .2500 | .2585 |
+
+At load zero, matched and multi-fidelity GP flagged every normal window;
+physics mean GP flagged none. The low-fidelity surrogate is fitted from normal
+training recordings, not independent simulation data. This experiment does not
+establish that multi-fidelity learning with a validated simulator is ineffective.
