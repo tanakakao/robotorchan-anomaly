@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 from hashlib import sha256
 from pathlib import Path
 
@@ -20,9 +21,15 @@ def convert(rows, source, output):
             raise ValueError("Duplicate source recording.")
         seen.add(raw)
         data = loadmat(path)
-        keys = [key for key in data if key.endswith("_DE_time")]
+        keys = [
+            key for key in data
+            if re.fullmatch(r"x?\d*[_\s]*de[_\s]*time", key.strip(), re.IGNORECASE)
+        ]
         if len(keys) != 1:
-            raise ValueError(f"Expected exactly one drive-end channel in {path.name}.")
+            available = sorted(key for key in data if not key.startswith("__"))
+            raise ValueError(
+                f"Expected exactly one drive-end channel in {path.name}; keys={available}"
+            )
         wave = np.asarray(data[keys[0]], dtype=float).reshape(-1)
         rate = row["sample_rate"]
         if rate not in (12000, 48000):
