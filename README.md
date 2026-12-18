@@ -455,6 +455,13 @@ The [fault diagnosis guide](docs/fault-diagnosis.md) shows how to score individu
 mechanisms using robotorchan's known-graph GP model and choose a sensor repeat
 or label request with `rank_observations` under time and cost limits.
 
+## Sensor placement and monitoring design
+
+The [monitoring design guide](docs/monitoring-design.md) connects calibrated
+anomaly scores and event metrics to native constrained Bayesian optimization.
+It includes a synthetic sensor layout, sample interval and alarm-policy
+optimization example with separate development and final evaluation campaigns.
+
 ## Release validation
 
 [Release 0.1.0 validation and maintenance](docs/release-0.1.0.md) links the

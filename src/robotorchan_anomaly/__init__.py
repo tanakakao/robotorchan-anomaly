@@ -20,6 +20,11 @@ from .evaluation import (
 )
 from .events import AlarmEvent, EventTracker, EventUpdate
 from .innovations import InnovationScores, gaussian_innovation_scores
+from .monitoring_design import (
+    MonitoringDesignMetrics,
+    MonitoringStream,
+    evaluate_monitoring_design,
+)
 from .observation import ObservationCandidate, rank_label_requests, rank_observations
 from .persistence import load_checkpoint, save_checkpoint
 from .physics import (
@@ -57,6 +62,8 @@ __all__ = [
     "EventUpdate",
     "InnovationScores",
     "MADDetector",
+    "MonitoringDesignMetrics",
+    "MonitoringStream",
     "ObservationCandidate",
     "PhysicalParameterShift",
     "RankCalibrator",
@@ -69,6 +76,7 @@ __all__ = [
     "decision_coverage",
     "diagnose_causal_mechanisms",
     "evaluate_events",
+    "evaluate_monitoring_design",
     "ewma",
     "forecast_observation_scores",
     "forecast_threshold_risk",
