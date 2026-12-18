@@ -50,7 +50,9 @@ def bearing_features(wave, sample_rate, rpm, window=2048):
     return np.column_stack((base, *bands))
 
 
-def load_conditioned_scorer(train, loads, *, joint=False, matched=False, heteroskedastic=False, physics=False):
+def load_conditioned_scorer(
+    train, loads, *, joint=False, matched=False, heteroskedastic=False, physics=False
+):
     """Predict log vibration features from load using native GPs."""
     import torch
     from robotorchan.models import HeteroskedasticSingleTaskGP, MultiTaskGP, SingleTaskGP
