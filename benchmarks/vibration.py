@@ -32,19 +32,42 @@ def waveform_features(wave, sample_rate, window=2048):
     return np.column_stack((rms, peak, *bands))
 
 
-def load_conditioned_scorer(train, loads, *, joint=False, matched=False):
-    """Predict log vibration features from load using independent native GPs."""
+def load_conditioned_scorer(train, loads, *, joint=False, matched=False, heteroskedastic=False):
+    """Predict log vibration features from load using native GPs."""
     import torch
-    from robotorchan.models import MultiTaskGP, SingleTaskGP
+    from robotorchan.models import HeteroskedasticSingleTaskGP, MultiTaskGP, SingleTaskGP
 
-    from robotorchan_anomaly import gaussian_model_scores, joint_gaussian_model_scores
+    from robotorchan_anomaly import (
+        gaussian_model_scores,
+        heteroskedastic_model_scores,
+        joint_gaussian_model_scores,
+    )
 
     x = torch.as_tensor(loads[:, None] / 3.0, dtype=torch.double)
     y = torch.as_tensor(np.log1p(train), dtype=torch.double)
     torch.manual_seed(13)
-    if joint or matched:
+    if joint or matched or heteroskedastic:
         indices = np.linspace(0, len(x) - 1, min(48, len(x)), dtype=int)
         x, y = x[indices], y[indices]
+    if heteroskedastic:
+        models = []
+        for channel in range(y.shape[1]):
+            model = HeteroskedasticSingleTaskGP(x, y[:, channel:channel + 1])
+            model.fit(iterations=1, optimizer_kwargs={"options": {"maxiter": 40}})
+            model.eval()
+            models.append(model)
+
+        def score(features, conditions):
+            query = torch.as_tensor(conditions[:, None] / 3.0, dtype=torch.double)
+            observed = torch.as_tensor(np.log1p(features), dtype=torch.double)
+            with torch.no_grad():
+                z = torch.cat([
+                    heteroskedastic_model_scores(model, query, observed[:, i:i + 1])
+                    for i, model in enumerate(models)
+                ], dim=-1)
+            return z.square().mean(dim=-1).sqrt().cpu().numpy()
+
+        return score
     if joint:
         tasks = list(range(y.shape[1]))
         long_x = torch.cat([
@@ -104,7 +127,8 @@ def evaluate(manifest, root, *, include_gp=False):
         methods.extend(["conditional_ridge", "conditional_gp_z"])
         if all(np.isfinite(np.concatenate(v)).all() for v in loads.values()):
             methods.extend([
-                "load_conditioned_gp", "load_conditioned_gp_matched", "load_multitask_nis"
+                "load_conditioned_gp", "load_conditioned_gp_matched", "load_multitask_nis",
+                "load_heteroskedastic_gp",
             ])
     results = {}
     for method in methods:
@@ -112,6 +136,7 @@ def evaluate(manifest, root, *, include_gp=False):
             scorer = load_conditioned_scorer(
                 train, np.concatenate(loads["fit"]), joint=method == "load_multitask_nis",
                 matched=method == "load_conditioned_gp_matched",
+                heteroskedastic=method == "load_heteroskedastic_gp",
             )
             reference = scorer(cal, np.concatenate(loads["calibration"]))
             scores = scorer(test, np.concatenate(loads["test"]))
