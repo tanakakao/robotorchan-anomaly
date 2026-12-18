@@ -114,6 +114,33 @@ def run_demo():
         index = int(torch.where((pool == candidate).all(dim=-1))[0].item())
         assert index in remaining
         outcomes = torch.cat((outcomes, pool.new_tensor([measure(index)])))
+    # Equal-budget random baseline with the same initial configurations.
+    remaining = [i for i in range(len(designs)) if i not in initial]
+    random_indices = initial + rng.choice(remaining, size=3, replace=False).tolist()
+    random_metrics = [
+        evaluate(designs[i], training, calibration, development) for i in random_indices
+    ]
+    random_feasible = [
+        i for i, m in enumerate(random_metrics)
+        if m.false_alarms_per_hour <= FAR_LIMIT and m.abstention_rate <= ABSTAIN_LIMIT
+    ]
+    if random_feasible:
+        random_best = max(
+            random_feasible,
+            key=lambda i: (random_metrics[i].recall, -random_metrics[i].false_alarms_per_hour),
+        )
+        random_chosen = designs[random_indices[random_best]]
+        random_final = evaluate(random_chosen, training, calibration, campaigns(22))
+        print("Random baseline design:", random_chosen)
+        print("Random baseline held-out:", {
+            "recall": random_final.recall,
+            "false_alarms_per_hour": random_final.false_alarms_per_hour,
+            "abstention_rate": random_final.abstention_rate,
+            "feasible": random_final.false_alarms_per_hour <= FAR_LIMIT
+            and random_final.abstention_rate <= ABSTAIN_LIMIT,
+        })
+    else:
+        print("Random baseline: no empirically feasible design.")
     feasible = [
         i for i, m in enumerate(metrics)
         if m.false_alarms_per_hour <= FAR_LIMIT and m.abstention_rate <= ABSTAIN_LIMIT
