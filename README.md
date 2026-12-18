@@ -480,3 +480,5 @@ The multi-fidelity surrogate is derived from training data, not a validated
 independent simulator. See [benchmark protocol](docs/benchmark.md) for tabular
 comparisons and limitations. The monitoring design example compares constrained
 BO with equal-budget random search on synthetic campaigns across three seeds.
+
+See [0.2.0 release candidate notes](docs/release-0.2.0.md) for changes, compatibility, and release gates.
