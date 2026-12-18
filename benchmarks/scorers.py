@@ -14,7 +14,7 @@ GP_METHODS = ("gp_absolute_z", "gp_nlpd", "physics_gp_absolute_z", "biased_physi
 SECOM_METHODS = SYNTHETIC_METHODS[:4]
 SECOM_GP_METHODS = (
     "conditional_ridge", "conditional_gp_z", "conditional_gp_nlpd",
-    "multi_sensor_ridge", "multi_sensor_gp_z",
+    "multi_sensor_ridge", "multi_sensor_gp_z", "multi_sensor_gp_rms",
 )
 
 
@@ -225,7 +225,10 @@ def secom_multi_sensor_scorer(method, train, seed):
             values = score(
                 reducer.transform(scaler.transform(fill(x)[valid])), x[valid][:, targets]
             )
-            result[valid] = np.max(values, axis=1)
+            if method == "multi_sensor_gp_rms":
+                result[valid] = np.sqrt(np.mean(values**2, axis=1))
+            else:
+                result[valid] = np.max(values, axis=1)
         return result
 
     return predict
