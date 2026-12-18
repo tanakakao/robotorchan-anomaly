@@ -71,11 +71,11 @@ def evaluate(design, training, calibration, signals):
     return metrics
 
 
-def run_demo():
-    torch.manual_seed(11)
-    rng = np.random.default_rng(19)
+def run_demo(seed=19):
+    torch.manual_seed(seed)
+    rng = np.random.default_rng(seed)
     training, calibration = rng.normal(size=(240, 3)), rng.normal(size=(400, 3))
-    development = campaigns(21)
+    development = campaigns(seed + 2)
     designs = design_pool()
     pool = torch.tensor([encode(design) for design in designs], dtype=torch.double)
     evaluated = []
@@ -130,7 +130,7 @@ def run_demo():
             key=lambda i: (random_metrics[i].recall, -random_metrics[i].false_alarms_per_hour),
         )
         random_chosen = designs[random_indices[random_best]]
-        random_final = evaluate(random_chosen, training, calibration, campaigns(22))
+        random_final = evaluate(random_chosen, training, calibration, campaigns(seed + 3))
         print("Random baseline design:", random_chosen)
         print("Random baseline held-out:", {
             "recall": random_final.recall,
@@ -152,7 +152,7 @@ def run_demo():
     best = max(feasible, key=lambda i: (metrics[i].recall, -metrics[i].false_alarms_per_hour))
     chosen = designs[evaluated[best]]
     # Only now generate and evaluate the independent final campaign.
-    final = evaluate(chosen, training, calibration, campaigns(22))
+    final = evaluate(chosen, training, calibration, campaigns(seed + 3))
     print("Chosen (sensor mask, stride, alpha):", chosen)
     for name, result in (("development", metrics[best]), ("held-out", final)):
         print(name, {
@@ -167,4 +167,6 @@ def run_demo():
 
 if __name__ == "__main__":
     torch.set_num_threads(1)
-    run_demo()
+    for seed in (19, 29, 39):
+        print(f"Monitoring comparison seed={seed}")
+        run_demo(seed)
