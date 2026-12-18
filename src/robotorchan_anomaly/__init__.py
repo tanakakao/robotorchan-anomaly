@@ -2,6 +2,12 @@
 
 from .adaptation import ConfirmedNormalCalibrator
 from .calibration import DetectionResult, RankCalibrator
+from .causal import (
+    CausalDiagnosis,
+    CausalMechanismScores,
+    causal_mechanism_scores,
+    diagnose_causal_mechanisms,
+)
 from .classification import classification_model_scores
 from .control_charts import cusum, ewma
 from .evaluation import (
@@ -33,6 +39,8 @@ from .waveforms import welch_features
 
 __all__ = [
     "AlarmEvent",
+    "CausalDiagnosis",
+    "CausalMechanismScores",
     "ConfirmedNormalCalibrator",
     "DecisionCoverage",
     "DetectionResult",
@@ -47,9 +55,11 @@ __all__ = [
     "RankCalibrator",
     "TimeInterval",
     "calibrated_physics_scores",
+    "causal_mechanism_scores",
     "classification_model_scores",
     "cusum",
     "decision_coverage",
+    "diagnose_causal_mechanisms",
     "evaluate_events",
     "ewma",
     "gaussian_innovation_scores",
