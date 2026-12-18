@@ -277,11 +277,23 @@ def secom_multi_sensor_scorer(method, train, seed):
     return predict
 
 
-SECOM_SUPERVISED_METHODS = ("supervised_logistic", "supervised_gp")
+SECOM_SUPERVISED_METHODS = (
+    "supervised_logistic", "supervised_gp", "hybrid_logistic", "hybrid_gp",
+)
 
 
 def secom_supervised_scorer(method, train, labels, seed):
     """Use only the chronological fitting partition's product labels."""
+    # Reserve an earlier normal-only reference for hybrid features.
+    # Use the same later labelled partition for both matched classifier variants.
+    split = len(train) // 2
+    reference = train[:split][~labels[:split]]
+    train, labels = train[split:], labels[split:]
+    hybrid = method.startswith("hybrid_")
+    anomaly_scorers = (
+        [secom_scorer(name, reference, seed) for name in ("mad", "pca_spe", "pca_t2")]
+        if hybrid else []
+    )
     present = np.isfinite(train).any(axis=0)
     medians = np.nanmedian(train[:, present], axis=0)
 
@@ -293,8 +305,18 @@ def secom_supervised_scorer(method, train, labels, seed):
     scaler = StandardScaler().fit(fill(train)[valid])
     reducer = PCA(n_components=min(16, present.sum(), valid.sum() - 1), svd_solver="full")
     features = reducer.fit_transform(scaler.transform(fill(train)[valid]))
-    labels = labels[valid].astype(int)
-    if method == "supervised_logistic":
+    def augment(features, rows):
+        if not hybrid:
+            return features
+        scores = np.column_stack([scorer(rows) for scorer in anomaly_scorers])
+        return np.column_stack((features, np.log1p(np.maximum(scores, 0))))
+
+    features = augment(features, train[valid])
+    feature_scaler = StandardScaler().fit(features[np.isfinite(features).all(axis=1)])
+    usable = np.isfinite(features).all(axis=1)
+    features = feature_scaler.transform(features[usable])
+    labels = labels[valid][usable].astype(int)
+    if method.endswith("logistic"):
         model = LogisticRegression(max_iter=500, random_state=seed).fit(features, labels)
 
         def score(x):
@@ -321,7 +343,12 @@ def secom_supervised_scorer(method, train, labels, seed):
         valid = np.isfinite(x[:, present]).any(axis=1)
         result = np.full(len(x), np.nan)
         if valid.any():
-            result[valid] = score(reducer.transform(scaler.transform(fill(x)[valid])))
+            features = augment(reducer.transform(scaler.transform(fill(x)[valid])), x[valid])
+            usable = np.isfinite(features).all(axis=1)
+            if usable.any():
+                result[np.flatnonzero(valid)[usable]] = score(
+                    feature_scaler.transform(features[usable])
+                )
         return result
 
     return predict
