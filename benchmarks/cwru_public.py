@@ -56,10 +56,13 @@ def acquire(root):
             normal = name.startswith("Normal")
             load = int(name[-1])
             split = ("fit" if load < 2 else "calibration" if load == 2 else "test")
-            rows.append({
+            row = {
                 "file": path.name, "source_url": link, "sample_rate": 12000,
                 "split": split if normal else "test", "fault": not normal, "load_hp": load,
-            })
+            }
+            if normal:
+                row["channel"] = f"X{97 + load:03d}_DE_time"
+            rows.append(row)
     return rows
 
 
