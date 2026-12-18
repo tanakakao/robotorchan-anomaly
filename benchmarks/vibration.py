@@ -51,7 +51,8 @@ def bearing_features(wave, sample_rate, rpm, window=2048):
 
 
 def load_conditioned_scorer(
-    train, loads, *, joint=False, matched=False, heteroskedastic=False, physics=False
+    train, loads, *, joint=False, matched=False, heteroskedastic=False, physics=False,
+    multifidelity=False
 ):
     """Predict log vibration features from load using native GPs."""
     import torch
@@ -66,9 +67,44 @@ def load_conditioned_scorer(
     x = torch.as_tensor(loads[:, None] / 3.0, dtype=torch.double)
     y = torch.as_tensor(np.log1p(train), dtype=torch.double)
     torch.manual_seed(13)
-    if joint or matched or heteroskedastic or physics:
+    if joint or matched or heteroskedastic or physics or multifidelity:
         indices = np.linspace(0, len(x) - 1, min(48, len(x)), dtype=int)
         x, y = x[indices], y[indices]
+    if multifidelity:
+        from robotorchan.models import SingleTaskMultiFidelityGP
+
+        # Analytic low-fidelity surrogate, calibrated exclusively on fit recordings.
+        # This is not an independently validated mechanical simulator.
+        grid = torch.linspace(0, 1, 16, dtype=x.dtype).unsqueeze(-1)
+        speed = (1797.0 - 67.0 * x) / 1797.0
+        grid_speed = (1797.0 - 67.0 * grid) / 1797.0
+        models = []
+        for channel in range(y.shape[1]):
+            exponent = 2 if channel < 2 else 4
+            amplitude = (torch.expm1(y[:, channel:channel + 1]) / speed**exponent).median()
+            low = torch.log1p(amplitude * grid_speed**exponent)
+            train_x = torch.cat((
+                torch.cat((grid, torch.zeros_like(grid)), dim=-1),
+                torch.cat((x, torch.ones_like(x)), dim=-1),
+            ))
+            train_y = torch.cat((low, y[:, channel:channel + 1]))
+            model = SingleTaskMultiFidelityGP(train_x, train_y, data_fidelities=[1])
+            model.fit(optimizer_kwargs={"options": {"maxiter": 40}})
+            model.eval()
+            models.append(model)
+
+        def score(features, conditions):
+            query = torch.as_tensor(conditions[:, None] / 3.0, dtype=torch.double)
+            query = torch.cat((query, torch.ones_like(query)), dim=-1)
+            observed = torch.as_tensor(np.log1p(features), dtype=torch.double)
+            with torch.no_grad():
+                z = torch.cat([
+                    gaussian_model_scores(model, query, observed[:, i:i + 1])
+                    for i, model in enumerate(models)
+                ], dim=-1)
+            return z.square().mean(dim=-1).sqrt().cpu().numpy()
+
+        return score
     if physics:
         from robotorchan.physics import PhysicsMean
 
@@ -186,7 +222,7 @@ def evaluate(manifest, root, *, include_gp=False, physical_features=False):
         if all(np.isfinite(np.concatenate(v)).all() for v in loads.values()):
             methods.extend([
                 "load_conditioned_gp", "load_conditioned_gp_matched", "load_multitask_nis",
-                "load_heteroskedastic_gp", "load_physics_gp",
+                "load_heteroskedastic_gp", "load_physics_gp", "load_multifidelity_gp",
             ])
     results = {}
     for method in methods:
@@ -196,6 +232,7 @@ def evaluate(manifest, root, *, include_gp=False, physical_features=False):
                 matched=method == "load_conditioned_gp_matched",
                 heteroskedastic=method == "load_heteroskedastic_gp",
                 physics=method == "load_physics_gp",
+                multifidelity=method == "load_multifidelity_gp",
             )
             reference = scorer(cal, np.concatenate(loads["calibration"]))
             scores = scorer(test, np.concatenate(loads["test"]))
