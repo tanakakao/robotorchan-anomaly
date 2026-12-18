@@ -12,7 +12,10 @@ from robotorchan_anomaly import MADDetector, gaussian_observation_score, pca_sco
 SYNTHETIC_METHODS = ("mad", "isolation_forest", "pca_spe", "pca_t2", "ridge")
 GP_METHODS = ("gp_absolute_z", "gp_nlpd", "physics_gp_absolute_z", "biased_physics_gp_absolute_z")
 SECOM_METHODS = SYNTHETIC_METHODS[:4]
-SECOM_GP_METHODS = ("conditional_ridge", "conditional_gp_z", "conditional_gp_nlpd")
+SECOM_GP_METHODS = (
+    "conditional_ridge", "conditional_gp_z", "conditional_gp_nlpd",
+    "multi_sensor_ridge", "multi_sensor_gp_z",
+)
 
 
 def classical(method, train, seed):
@@ -108,6 +111,8 @@ def secom_scorer(method, train, seed):
 
 def secom_conditional_scorer(method, train, seed):
     """Predict a training-selected sensor from other sensors, without target leakage."""
+    if method.startswith("multi_sensor_"):
+        return secom_multi_sensor_scorer(method, train, seed)
     # Choose the most observed nonconstant sensor; ties follow column order.
     counts = np.isfinite(train).sum(axis=0)
     eligible = [
@@ -160,6 +165,67 @@ def secom_conditional_scorer(method, train, seed):
             result[valid] = score(
                 reducer.transform(scaler.transform(fill(x)[valid])), x[valid, target]
             )
+        return result
+
+    return predict
+
+
+def secom_multi_sensor_scorer(method, train, seed):
+    """Monitor four distinct targets with training-only residual scaling."""
+    counts = np.isfinite(train).sum(axis=0)
+    eligible = [
+        i for i in range(train.shape[1])
+        if counts[i] >= 40 and np.std(train[np.isfinite(train[:, i]), i]) > 0
+    ]
+    if len(eligible) < 5:
+        raise ValueError("Need at least five eligible sensors.")
+    targets = sorted(eligible, key=lambda i: (-counts[i], i))[:4]
+    columns = [i for i in eligible if i not in targets]
+    medians = np.nanmedian(train[:, columns], axis=0)
+
+    def fill(x):
+        selected = x[:, columns]
+        return np.where(np.isnan(selected), medians, selected)
+
+    valid = np.isfinite(train[:, targets]).all(axis=1)
+    valid &= np.isfinite(train[:, columns]).any(axis=1)
+    scaler = StandardScaler().fit(fill(train)[valid])
+    reducer = PCA(n_components=min(8, len(columns), int(valid.sum()) - 1), svd_solver="full")
+    features = reducer.fit_transform(scaler.transform(fill(train)[valid]))
+    response = train[valid][:, targets]
+    scale = response.std(axis=0)
+    scale = np.where(scale > 0, scale, 1)
+    if method == "multi_sensor_ridge":
+        model = Ridge(alpha=1.0).fit(features, response)
+
+        def score(x, y):
+            return np.abs(y - model.predict(x)) / scale
+    else:
+        import torch
+        from robotorchan.models import SingleTaskGP
+
+        from robotorchan_anomaly import gaussian_model_scores
+
+        torch.manual_seed(seed)
+        model = SingleTaskGP(torch.from_numpy(features), torch.from_numpy(response))
+        model.fit(optimizer_kwargs={"options": {"maxiter": 40}})
+        model.eval()
+
+        def score(x, y):
+            with torch.no_grad():
+                return gaussian_model_scores(
+                    model, torch.from_numpy(x), torch.from_numpy(y)
+                ).numpy()
+
+    def predict(x):
+        valid = np.isfinite(x[:, targets]).all(axis=1)
+        valid &= np.isfinite(x[:, columns]).any(axis=1)
+        result = np.full(len(x), np.nan)
+        if valid.any():
+            values = score(
+                reducer.transform(scaler.transform(fill(x)[valid])), x[valid][:, targets]
+            )
+            result[valid] = np.max(values, axis=1)
         return result
 
     return predict
