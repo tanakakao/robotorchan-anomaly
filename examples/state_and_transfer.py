@@ -12,8 +12,8 @@ from robotorchan_anomaly import (
     RankCalibrator,
     TimeInterval,
     evaluate_events,
-    gaussian_innovation_scores,
     gaussian_observation_score,
+    state_innovation_scores,
 )
 
 DTYPE = torch.float64
@@ -77,7 +77,8 @@ def state_demo():
             )
             mean = torch.vmap(observe_heat_flow)(fit.predicted_mean, times)
             jacobian = torch.vmap(torch.func.jacrev(observe_heat_flow))(fit.predicted_mean, times)
-            covariance = jacobian @ fit.predicted_covariance @ jacobian.mT + noise
+            offset = mean - (jacobian @ fit.predicted_mean.unsqueeze(-1)).squeeze(-1)
+            observation_matrix = jacobian
         else:
             system = LinearStateSpace(decay.log().diag(), stationary, h)
             fit = multivariate_kalman_filter(
@@ -88,9 +89,12 @@ def state_demo():
                 noise_covariance=noise - 0.04 * h,
                 innovation_df=4 if mode == "robust KF" else None,
             )
-            mean = fit.predicted_mean @ h.T
-            covariance = h @ fit.predicted_covariance @ h.T + noise
-        scores = gaussian_innovation_scores(y, mean=mean, covariance=covariance)
+            offset = None
+            observation_matrix = h
+        scores = state_innovation_scores(
+            fit, y, observation_matrix=observation_matrix,
+            observation_covariance=noise, observation_offset=offset,
+        )
         observed = scores.observed_count > 0
         # Normalize for the varying number of available sensor channels.
         tail = np.full(len(y), np.nan)

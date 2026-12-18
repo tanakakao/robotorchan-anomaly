@@ -44,6 +44,58 @@ approximate. Misspecified dynamics, state-dependent missingness, parameter
 estimation and robust reweighting can change the reference distribution.
 A pointwise threshold also does not specify the event false-alarm rate.
 
+### Reusable forecast and prognostic interfaces
+
+Use an upstream forecast that was issued before the observations became
+available (including native rolling forecast backtests):
+
+```python
+from robotorchan_anomaly import forecast_observation_scores, state_innovation_scores
+
+scores = forecast_observation_scores(rolling.forecast, rolling.targets)
+innovations = state_innovation_scores(
+    filter_result, observations,
+    observation_matrix=H, observation_covariance=R,
+)
+```
+
+The forecast score uses the supplied observation moments; measurement noise
+must already be included once. Calibrate by horizon/channel, or define an
+aggregation with a held-out reference. The state adapter uses predicted,
+not filtered or smoothed, state history and adds total measurement noise R
+once. Time-varying H and R are supported, with an optional affine offset
+for linearized EKF observation maps. For robust filtering the original
+physical R is used for monitoring, not an observation-dependent inflated
+covariance. A Gaussian score is not the robust likelihood.
+
+For prognostics, use the *joint trajectory draws* of the native temporal
+model, rather than multiplying marginal survival probabilities:
+
+```python
+from robotorchan.temporal import joint_forecast
+from robotorchan_anomaly import forecast_threshold_risk
+
+forecast = joint_forecast(degradation_model, X_future, num_samples=1024)
+risk = forecast_threshold_risk(forecast, upper=failure_limit)
+risk.marginal_probability
+risk.first_crossing_probability
+risk.cumulative_probability
+risk.no_crossing_probability
+```
+
+A threshold is inclusive, and the first crossing of any monitored channel
+defines the path event. The cumulative probability is the empirical CDF of
+the first crossing on the supplied future time grid. The no-crossing mass is
+right-censored, not evidence of infinite life. Do not discard it when
+reporting remaining useful life. The function accepts one forecast origin
+at a time and supports lower and upper scalar or per-channel limits.
+It preserves the dependence represented in native joint draws; the model,
+forecast horizon, sample count and uncertainty calibration remain caller
+responsibilities. Use a validated degradation model, not a stationary
+normal-state predictor, for physical remaining-life interpretation.
+A latent limit and a noisy measurement limit describe different events.
+Crossings between grid points and beyond the horizon are not estimated.
+
 ### Synthetic heat and flow
 
 Seeded 240-step streams include correlated measurement noise and missing

@@ -33,6 +33,12 @@ from .predictive import (
     joint_gaussian_model_scores,
     robust_model_scores,
 )
+from .prognostics import (
+    ThresholdCrossingRisk,
+    forecast_observation_scores,
+    forecast_threshold_risk,
+    state_innovation_scores,
+)
 from .scoring import MADDetector, gaussian_observation_score, pca_scores
 from .temporal import offline_changepoints, online_mean_changes, past_subsequence_scores
 from .waveforms import welch_features
@@ -53,6 +59,7 @@ __all__ = [
     "ObservationCandidate",
     "PhysicalParameterShift",
     "RankCalibrator",
+    "ThresholdCrossingRisk",
     "TimeInterval",
     "calibrated_physics_scores",
     "causal_mechanism_scores",
@@ -62,6 +69,8 @@ __all__ = [
     "diagnose_causal_mechanisms",
     "evaluate_events",
     "ewma",
+    "forecast_observation_scores",
+    "forecast_threshold_risk",
     "gaussian_innovation_scores",
     "gaussian_model_scores",
     "gaussian_observation_score",
@@ -77,5 +86,6 @@ __all__ = [
     "rank_observations",
     "robust_model_scores",
     "save_checkpoint",
+    "state_innovation_scores",
     "welch_features",
 ]
