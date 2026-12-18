@@ -25,6 +25,8 @@ def convert(rows, source, output):
             key for key in data
             if re.fullmatch(r"x?\d*[_\s]*de[_\s]*time", key.strip(), re.IGNORECASE)
         ]
+        if "channel" in row:
+            keys = [key for key in keys if key == row["channel"]]
         if len(keys) != 1:
             available = sorted(key for key in data if not key.startswith("__"))
             raise ValueError(
