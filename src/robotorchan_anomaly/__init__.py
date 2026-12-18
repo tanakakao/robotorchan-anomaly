@@ -31,6 +31,7 @@ from .predictive import (
     gaussian_model_scores,
     heteroskedastic_model_scores,
     joint_gaussian_model_scores,
+    nonlinear_fidelity_scores,
     robust_model_scores,
 )
 from .prognostics import (
@@ -77,6 +78,7 @@ __all__ = [
     "heteroskedastic_model_scores",
     "joint_gaussian_model_scores",
     "load_checkpoint",
+    "nonlinear_fidelity_scores",
     "offline_changepoints",
     "online_mean_changes",
     "past_subsequence_scores",
