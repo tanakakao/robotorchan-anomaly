@@ -467,3 +467,18 @@ optimization example with separate development and final evaluation campaigns.
 [Release 0.1.0 validation and maintenance](docs/release-0.1.0.md) links the
 examples, records the advanced-method comparison, and gives the full
 reproduction and build commands.
+
+## Extended benchmark evidence
+
+The [CWRU benchmark](docs/cwru-benchmark.md) compares 12 methods across four
+held-out load conditions and two feature sets (96 evaluations). The physics-mean
+GP achieved mean window recall 1 and false alarm fraction 0.05508, compared
+with 0.25 for the matched independent GP on base features. Isolation forest
+with bearing features achieved 0.05085. These are exploratory results on one
+bearing dataset, not independent machine validation or deployment guarantees.
+The multi-fidelity surrogate is derived from training data, not a validated
+independent simulator. See [benchmark protocol](docs/benchmark.md) for tabular
+comparisons and limitations. The monitoring design example compares constrained
+BO with equal-budget random search on synthetic campaigns across three seeds.
+
+See [0.2.0 release candidate notes](docs/release-0.2.0.md) for changes, compatibility, and release gates.

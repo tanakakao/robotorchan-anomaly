@@ -41,7 +41,17 @@ from .datasets import (
     synthetic_reference,
     synthetic_stream,
 )
-from .scorers import GP_METHODS, SECOM_METHODS, SYNTHETIC_METHODS, secom_scorer, synthetic_scorer
+from .scorers import (
+    GP_METHODS,
+    SECOM_GP_METHODS,
+    SECOM_METHODS,
+    SECOM_SUPERVISED_METHODS,
+    SYNTHETIC_METHODS,
+    secom_conditional_scorer,
+    secom_scorer,
+    secom_supervised_scorer,
+    synthetic_scorer,
+)
 
 ALPHAS = (0.005, 0.01, 0.02, 0.05, 0.10)
 FIXED_ALPHA = 0.02
@@ -261,12 +271,17 @@ def _failed(suite, scenario, seed, method, error):
         )
 
 
-def secom_runs(score_rows, archive):
+def secom_runs(score_rows, archive, include_gp=False):
     (fit, fit_y), (cal, cal_y), (selection, sel_y), (test, test_y) = load_secom(archive)
-    for method in SECOM_METHODS:
+    methods = (*SECOM_GP_METHODS, *SECOM_SUPERVISED_METHODS) if include_gp else ()
+    for method in (*SECOM_METHODS, *methods):
         try:
             started = perf_counter_ns()
-            scorer = secom_scorer(method, fit[~fit_y], REFERENCE_SEEDS[0])
+            factory = secom_conditional_scorer if method in SECOM_GP_METHODS else secom_scorer
+            if method in SECOM_SUPERVISED_METHODS:
+                scorer = secom_supervised_scorer(method, fit, fit_y, REFERENCE_SEEDS[0])
+            else:
+                scorer = factory(method, fit[~fit_y], REFERENCE_SEEDS[0])
             fit_ms = (perf_counter_ns() - started) / 1e6
             yield from _record_pair(
                 score_rows,
@@ -547,7 +562,10 @@ def _manifest(options):
             sha256=SECOM_SHA256,
             license="CC BY 4.0",
             cuts=list(SECOM_CUTS),
-            method_names=list(SECOM_METHODS),
+            method_names=[
+                *SECOM_METHODS,
+                *((*SECOM_GP_METHODS, *SECOM_SUPERVISED_METHODS) if options.gp else ()),
+            ],
         ),
         fixed_alpha=FIXED_ALPHA,
         candidate_alphas=list(ALPHAS),
@@ -580,9 +598,10 @@ def main():
             try:
                 if options.secom is None:
                     download_secom(archive)
-                runs.extend(secom_runs(writer, archive))
+                runs.extend(secom_runs(writer, archive, options.gp))
             except (OSError, ValueError) as error:
-                for method in SECOM_METHODS:
+                methods = (*SECOM_GP_METHODS, *SECOM_SUPERVISED_METHODS) if options.gp else ()
+                for method in (*SECOM_METHODS, *methods):
                     runs.extend(
                         _failed("secom", "chronological", REFERENCE_SEEDS[0], method, error)
                     )

@@ -80,3 +80,69 @@ transport and startup separately when moving to a target device.
   point, including unavailable or failed runs.
 
 See [reference findings](benchmark-results.md) for the full reference run.
+
+## Phase 11: real-data GP comparison
+
+The existing checksum-verified SECOM campaign now includes conditional ridge,
+GP standardized residual and GP NLPD when `--gp` is enabled. All three use
+identical training-only sensor selection, median imputation, standardization
+and eight-component PCA (or fewer if necessary). The most observed eligible
+nonconstant sensor is the prediction target, with ties resolved by original
+column order. That target is excluded from the predictors. Missing target or
+all missing predictor sensors cause abstention. The original MAD, Isolation
+Forest and PCA baselines retain their full-feature protocol; the conditional
+ridge comparison isolates the benefit of GP prediction more directly.
+
+Run `python -m benchmarks.run --suite secom --gp --output results-phase11`.
+The existing CI runs this comparison as part of the all-suite smoke and
+uploads per-product scores, selected thresholds, counts and paired results.
+The previous reference files remain historical, not results of Phase 11.
+SECOM has product-quality labels, not equipment fault onset or sensor geometry;
+this is a single chronological split, not evidence of field fault detection,
+RUL accuracy or superiority across datasets. AP is conditional on finite
+scores; compare abstention and recall on all labeled products alongside AP.
+No test labels are used for model fit or threshold selection.
+
+### Observed Phase 11 smoke results
+
+Source: [CI run 50196298506](https://github.com/tanakakao/robotorchan-anomaly/actions/runs/50196298506),
+head bc9b34f45ab03a4affd35423047df23fd30ffed4, artifact 17181891843.
+All eight CI jobs succeeded. The chronological SECOM test contains 297
+accepted and 17 rejected products.
+
+| Method | AP | Selected alpha | Test false alerts | Test detected |
+| --- | ---: | ---: | ---: | ---: |
+| MAD | 0.06557 | 0.02 | 8 | 0 |
+| Isolation Forest | 0.04812 | unavailable | — | — |
+| PCA SPE | 0.03791 | 0.005 | 5 | 0 |
+| PCA T2 | 0.05107 | 0.005 | 5 | 0 |
+| Conditional ridge | 0.04469 | 0.01 | 21 | 0 |
+| Conditional GP z | 0.04286 | 0.01 | 11 | 0 |
+| Conditional GP NLPD | 0.04313 | 0.01 | 13 | 0 |
+
+The three conditional methods abstained on two test rows each. Their
+fit times were approximately 0.104, 3.161 and 3.743 seconds respectively.
+GP z reduced false alerts relative to conditional ridge but did not improve
+fault recall or AP. Both GP methods exceeded the development false-alert
+cap on test. At fixed alpha 0.02, PCA SPE and T2 detected two rejects each
+but raised 123 and 125 false alerts respectively. No superiority claim is
+supported. Single-sensor residuals may not capture quality defects.
+Future evaluation should use independent datasets and predeclared
+multi-sensor scoring; do not tune on this held-out split.
+
+## Extended SECOM comparison (21 methods)
+
+Source: [CI run 50255270232](https://github.com/tanakakao/robotorchan-anomaly/actions/runs/50255270232), artifact 17208023904, summary.csv. One chronological test split (297 normal, 17 rejected products), one smoke seed. AP is conditional on finite scores.
+
+| Method | AP | Matched-budget test false alarms | Test detections |
+|---|---:|---:|---:|
+| Hybrid residual logistic | .100001 | 0 | 0 |
+| Few-label random GP | .080683 | 2 | 0 |
+| Hybrid logistic | .075630 | 4 | 0 |
+| MAD | .065570 | 8 | 0 |
+| Supervised logistic | .055518 | 9 | 0 |
+| Few-label BALD GP | .052996 | 2 | 0 |
+| Multi-sensor multitask NIS | .046199 | 13 | 0 |
+| Supervised GP | .043024 | 0 | 0 |
+
+All 20 methods with a selection-feasible threshold detected zero rejected test products; isolation forest had no selection-feasible threshold. The selection budget is not a guarantee of test feasibility. At fixed alpha .02, PCA SPE and T2 each detected two rejected products but produced 123 and 125 false alarms respectively. The hybrid residual logistic AP improvement over MAD is exploratory, not a demonstrated operating-point improvement. BALD did not outperform random acquisition on this seed. Repeated exploration of this split precludes treating it as independent confirmation. Further independent validation is required; do not claim production readiness.

@@ -63,3 +63,16 @@ per-run ratios. Missing or out-of-support decisions count as abstentions.
 Undefined metrics remain None; the application must choose how to handle
 them before fitting a BO surrogate. Point abstention does not measure
 wall-clock coverage of unsampled periods.
+
+## Matched-budget random comparison
+
+Source: [CI run 50256556945](https://github.com/tanakakao/robotorchan-anomaly/actions/runs/50256556945), gp-integration job 155004468339. Three synthetic campaigns, six shared initial designs and three additional evaluations per method.
+
+| Seed | BO recall | Random recall | BO false alarms/hour | Random false alarms/hour | Both feasible |
+|---|---:|---:|---:|---:|---|
+| 19 | 1 | 1 | 2.3333 | 2.3333 | No |
+| 29 | 1 | 1 | .3333 | .3333 | Yes |
+| 39 | .3333 | .3333 | .3333 | .6667 | Yes |
+| Mean | .7778 | .7778 | 1.0000 | 1.1111 | 2/3 |
+
+The BO and random designs coincide in two seeds. BO reduced mean false alarms by 10% without changing recall or feasibility frequency. Neither method guarantees held-out feasibility. Three synthetic seeds do not establish statistical superiority or physical sensor-placement performance.
