@@ -279,6 +279,7 @@ def secom_multi_sensor_scorer(method, train, seed):
 
 SECOM_SUPERVISED_METHODS = (
     "supervised_logistic", "supervised_gp", "hybrid_logistic", "hybrid_gp",
+    "hybrid_residual_logistic", "hybrid_residual_gp",
 )
 
 
@@ -294,6 +295,8 @@ def secom_supervised_scorer(method, train, labels, seed):
         [secom_scorer(name, reference, seed) for name in ("mad", "pca_spe", "pca_t2")]
         if hybrid else []
     )
+    if method.startswith("hybrid_residual_"):
+        anomaly_scorers.append(secom_multi_sensor_scorer("multi_sensor_gp_rms", reference, seed))
     present = np.isfinite(train).any(axis=0)
     medians = np.nanmedian(train[:, present], axis=0)
 
