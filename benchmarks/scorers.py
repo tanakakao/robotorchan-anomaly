@@ -4,7 +4,7 @@ import numpy as np
 from sklearn.cross_decomposition import PLSRegression
 from sklearn.decomposition import PCA
 from sklearn.ensemble import IsolationForest
-from sklearn.linear_model import Ridge
+from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures, StandardScaler
 
@@ -272,6 +272,54 @@ def secom_multi_sensor_scorer(method, train, seed):
                 result[valid] = np.sqrt(np.mean(values**2, axis=1))
             else:
                 result[valid] = np.max(values, axis=1)
+        return result
+
+    return predict
+
+
+SECOM_SUPERVISED_METHODS = ("supervised_logistic", "supervised_gp")
+
+
+def secom_supervised_scorer(method, train, labels, seed):
+    """Use only the chronological fitting partition's product labels."""
+    present = np.isfinite(train).any(axis=0)
+    medians = np.nanmedian(train[:, present], axis=0)
+
+    def fill(x):
+        selected = x[:, present]
+        return np.where(np.isnan(selected), medians, selected)
+
+    valid = np.isfinite(train[:, present]).any(axis=1)
+    scaler = StandardScaler().fit(fill(train)[valid])
+    reducer = PCA(n_components=min(16, present.sum(), valid.sum() - 1), svd_solver="full")
+    features = reducer.fit_transform(scaler.transform(fill(train)[valid]))
+    labels = labels[valid].astype(int)
+    if method == "supervised_logistic":
+        model = LogisticRegression(max_iter=500, random_state=seed).fit(features, labels)
+
+        def score(x):
+            return model.predict_proba(x)[:, 1]
+    else:
+        import torch
+        from robotorchan.models.classification import BinarySingleTaskGPClassifier
+
+        from robotorchan_anomaly import classification_model_scores
+
+        torch.manual_seed(seed)
+        model = BinarySingleTaskGPClassifier(
+            torch.from_numpy(features), torch.from_numpy(labels), inducing_points=32
+        )
+        model.fit(epochs=100)
+        model.eval()
+
+        def score(x):
+            return classification_model_scores(model, torch.from_numpy(x)).numpy()
+
+    def predict(x):
+        valid = np.isfinite(x[:, present]).any(axis=1)
+        result = np.full(len(x), np.nan)
+        if valid.any():
+            result[valid] = score(reducer.transform(scaler.transform(fill(x)[valid])))
         return result
 
     return predict
