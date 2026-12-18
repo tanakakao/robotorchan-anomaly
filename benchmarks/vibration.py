@@ -32,10 +32,34 @@ def waveform_features(wave, sample_rate, window=2048):
     return np.column_stack((rms, peak, *bands))
 
 
+def load_conditioned_scorer(train, loads):
+    """Predict log vibration features from load using independent native GPs."""
+    import torch
+    from robotorchan.models import SingleTaskGP
+
+    from robotorchan_anomaly import gaussian_model_scores
+
+    x = torch.as_tensor(loads[:, None] / 3.0, dtype=torch.double)
+    y = torch.as_tensor(np.log1p(train), dtype=torch.double)
+    model = SingleTaskGP(x, y)
+    model.fit(optimizer_kwargs={"options": {"maxiter": 40}})
+    model.eval()
+
+    def score(features, conditions):
+        query = torch.as_tensor(conditions[:, None] / 3.0, dtype=torch.double)
+        observed = torch.as_tensor(np.log1p(features), dtype=torch.double)
+        with torch.no_grad():
+            z = gaussian_model_scores(model, query, observed)
+        return z.square().mean(dim=-1).sqrt().cpu().numpy()
+
+    return score
+
+
 def evaluate(manifest, root, *, include_gp=False):
     """Manifest rows identify independent recordings, not individual windows."""
     groups = {"fit": [], "calibration": [], "test": []}
     seen = set()
+    loads = {key: [] for key in groups}
     for row in manifest:
         path = root / row["path"]
         digest = sha256(path.read_bytes()).hexdigest()
@@ -47,7 +71,9 @@ def evaluate(manifest, root, *, include_gp=False):
         if not isinstance(fault, bool) or (split != "test" and fault):
             raise ValueError("Fit and calibration must contain normal recordings only.")
         wave = np.load(path, allow_pickle=False)
-        groups[split].append((waveform_features(wave, row["sample_rate"]), fault))
+        features = waveform_features(wave, row["sample_rate"])
+        groups[split].append((features, fault))
+        loads[split].append(np.full(len(features), row.get("load_hp", np.nan)))
     if len({row["sample_rate"] for row in manifest}) != 1:
         raise ValueError("Recordings must share a sampling rate; resample explicitly first.")
     if not all(groups.values()):
@@ -61,14 +87,21 @@ def evaluate(manifest, root, *, include_gp=False):
     methods = ["mad", "isolation_forest", "pca_spe", "pca_t2"]
     if include_gp:
         methods.extend(["conditional_ridge", "conditional_gp_z"])
+        if all(np.isfinite(np.concatenate(v)).all() for v in loads.values()):
+            methods.append("load_conditioned_gp")
     results = {}
     for method in methods:
-        scorer = (
-            secom_conditional_scorer(method, train, 13)
-            if method.startswith("conditional_") else classical(method, train, 13)
-        )
-        reference = scorer(cal)
-        scores = scorer(test)
+        if method == "load_conditioned_gp":
+            scorer = load_conditioned_scorer(train, np.concatenate(loads["fit"]))
+            reference = scorer(cal, np.concatenate(loads["calibration"]))
+            scores = scorer(test, np.concatenate(loads["test"]))
+        else:
+            scorer = (
+                secom_conditional_scorer(method, train, 13)
+                if method.startswith("conditional_") else classical(method, train, 13)
+            )
+            reference = scorer(cal)
+            scores = scorer(test)
         calibrator = RankCalibrator(alpha=0.05, score_id=method, profile_id="vibration-v1")
         calibrator.fit(reference[np.isfinite(reference)])
         result = calibrator.detect(scores)
