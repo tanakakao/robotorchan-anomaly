@@ -15,6 +15,7 @@ SECOM_METHODS = SYNTHETIC_METHODS[:4]
 SECOM_GP_METHODS = (
     "conditional_ridge", "conditional_gp_z", "conditional_gp_nlpd",
     "multi_sensor_ridge", "multi_sensor_gp_z", "multi_sensor_gp_rms",
+    "multi_sensor_multitask_nis",
 )
 
 
@@ -195,7 +196,33 @@ def secom_multi_sensor_scorer(method, train, seed):
     response = train[valid][:, targets]
     scale = response.std(axis=0)
     scale = np.where(scale > 0, scale, 1)
-    if method == "multi_sensor_ridge":
+    if method == "multi_sensor_multitask_nis":
+        import torch
+        from robotorchan.models import MultiTaskGP
+
+        from robotorchan_anomaly import joint_gaussian_model_scores
+
+        torch.manual_seed(seed)
+        # Bound exact joint training cost; deterministic training-only subsample.
+        indices = np.linspace(0, len(features) - 1, min(96, len(features)), dtype=int)
+        x = torch.from_numpy(features[indices])
+        y = torch.from_numpy(response[indices])
+        long_x = torch.cat([
+            torch.cat((x, x.new_full((len(x), 1), task)), dim=1)
+            for task in range(len(targets))
+        ])
+        model = MultiTaskGP(
+            long_x, y.T.reshape(-1, 1), task_feature=x.shape[1],
+            output_tasks=list(range(len(targets))),
+        )
+        model.fit(optimizer_kwargs={"options": {"maxiter": 40}})
+        model.eval()
+
+        def score(x, y):
+            return joint_gaussian_model_scores(
+                model, torch.from_numpy(x), torch.from_numpy(y)
+            ).nis[:, None]
+    elif method == "multi_sensor_ridge":
         model = Ridge(alpha=1.0).fit(features, response)
 
         def score(x, y):
