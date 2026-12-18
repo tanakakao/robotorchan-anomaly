@@ -11,6 +11,8 @@ from robotorchan_anomaly import (
     causal_mechanism_scores,
     classification_model_scores,
     diagnose_causal_mechanisms,
+    forecast_observation_scores,
+    forecast_threshold_risk,
     gaussian_model_scores,
     gaussian_observation_score,
     heteroskedastic_model_scores,
@@ -18,6 +20,7 @@ from robotorchan_anomaly import (
     physical_parameter_shift_scores,
     rank_label_requests,
     robust_model_scores,
+    state_innovation_scores,
 )
 
 torch = pytest.importorskip("torch")
@@ -729,3 +732,97 @@ def test_causal_diagnosis_bonferroni_and_abstention():
         diagnose_causal_mechanisms(reference, CausalMechanismScores(
             nodes[::-1], observed, eval_status
         ))
+
+
+def test_forecast_scores_align_rolling_horizons_and_missing_observations():
+    times = torch.arange(8, dtype=torch.float64)
+    values = times[:, None].clone()
+    values[5] = float("nan")
+    model = upstream_models.SingleTaskGP(
+        times[:3, None] / 8, values[:3], train_Yvar=torch.full_like(values[:3], 0.1)
+    )
+    model.eval()
+
+    def predictor(past_times, past_values, future_times):
+        assert past_times[-1] < future_times[0]
+        return temporal.joint_forecast(model, future_times[:, None] / 8, observation_noise=True)
+
+    with torch.no_grad():
+        rolling = temporal.rolling_forecast_backtest(
+            times, values, origins=[2, 4], horizons=2, predictor=predictor
+        )
+    result = forecast_observation_scores(rolling.forecast, rolling.targets)
+    expected = (rolling.targets - rolling.forecast.mean).abs() / rolling.forecast.variance.sqrt()
+    torch.testing.assert_close(result, expected, equal_nan=True)
+    assert result.shape == (2, 2, 1)
+    assert torch.isnan(result[1, 0, 0])
+
+
+def test_state_innovation_adapter_matches_native_filter_likelihood_and_missing():
+    times = torch.arange(4, dtype=torch.float64)
+    h = times.new_tensor([[1.0], [2.0]])
+    system = temporal.LinearStateSpace(times.new_tensor([[-0.1]]), times.new_ones((1, 1)), h)
+    observations = times.new_tensor([
+        [0.2, 0.4], [1.0, float("nan")], [float("nan"), float("nan")], [0.2, 0.3]
+    ])
+    noise = times.new_tensor([[0.2, 0.02], [0.02, 0.3]])
+    diagonal = times.new_tensor([0.1, 0.1])
+    result = temporal.multivariate_kalman_filter(
+        system, times, observations, diagonal, noise_covariance=noise - diagonal.diag()
+    )
+    scores = state_innovation_scores(
+        result, observations, observation_matrix=h, observation_covariance=noise
+    )
+    np.testing.assert_allclose(np.nansum(scores.nlpd), -result.log_likelihood.item())
+    assert scores.observed_count.tolist() == [2, 1, 0, 2]
+    assert np.isnan(scores.nis[2])
+    changed = observations.clone()
+    changed[1, 0] = 8
+    counterfactual = temporal.multivariate_kalman_filter(
+        system, times, changed, diagonal, noise_covariance=noise - diagonal.diag()
+    )
+    torch.testing.assert_close(result.predicted_mean[1], counterfactual.predicted_mean[1])
+    assert result.filtered_mean[1, 0] != counterfactual.filtered_mean[1, 0]
+    offset = times.new_tensor([0.4, -0.2])
+    shifted = state_innovation_scores(
+        result, observations + offset, observation_matrix=h.expand(4, 2, 1),
+        observation_covariance=noise.expand(4, 2, 2), observation_offset=offset,
+    )
+    np.testing.assert_allclose(shifted.nis, scores.nis, equal_nan=True)
+
+
+def test_threshold_crossing_preserves_path_dependence_and_censoring():
+    samples = torch.tensor([
+        [[0., 0.], [2., 0.], [0., 0.]],
+        [[0., -2.], [0., 0.], [3., 0.]],
+        [[0., 0.], [0., 0.], [0., 0.]],
+        [[0., 0.], [2., 0.], [2., 0.]],
+    ], dtype=torch.float64)
+    forecast = temporal.ForecastResult(samples.mean(0), samples.var(0), samples)
+    risk = forecast_threshold_risk(forecast, lower=-2., upper=2.)
+    torch.testing.assert_close(risk.first_crossing_probability, samples.new_tensor([.25, .5, 0]))
+    torch.testing.assert_close(risk.cumulative_probability, samples.new_tensor([.25, .75, .75]))
+    torch.testing.assert_close(risk.no_crossing_probability, samples.new_tensor(.25))
+    torch.testing.assert_close(
+        risk.marginal_probability, samples.new_tensor([[0., .25], [.5, 0.], [.5, 0.]])
+    )
+    with pytest.raises(ValueError, match="trajectory samples"):
+        forecast_threshold_risk(temporal.ForecastResult(forecast.mean, forecast.variance), upper=1)
+    with pytest.raises(ValueError, match="strictly below"):
+        forecast_threshold_risk(forecast, lower=2., upper=1.)
+
+
+def test_threshold_risk_uses_native_joint_gp_trajectories():
+    torch.manual_seed(9)
+    x = torch.linspace(0, 0.8, 12, dtype=torch.float64).unsqueeze(-1)
+    model = upstream_models.SingleTaskGP(x, x, train_Yvar=torch.full_like(x, 0.01))
+    model.eval()
+    query = x.new_tensor([[0.85], [0.9], [0.95], [1.0]])
+    with torch.no_grad():
+        forecast = temporal.joint_forecast(model, query, num_samples=64)
+    risk = forecast_threshold_risk(forecast, upper=0.95)
+    expected = (forecast.samples[:, :, 0] >= 0.95).to(torch.int64).cummax(dim=1).values
+    torch.testing.assert_close(risk.cumulative_probability, expected.to(x.dtype).mean(0))
+    torch.testing.assert_close(
+        risk.first_crossing_probability.sum() + risk.no_crossing_probability, x.new_tensor(1.)
+    )
