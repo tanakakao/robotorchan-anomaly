@@ -129,3 +129,20 @@ but raised 123 and 125 false alerts respectively. No superiority claim is
 supported. Single-sensor residuals may not capture quality defects.
 Future evaluation should use independent datasets and predeclared
 multi-sensor scoring; do not tune on this held-out split.
+
+## Extended SECOM comparison (21 methods)
+
+Source: [CI run 50255270232](https://github.com/tanakakao/robotorchan-anomaly/actions/runs/50255270232), artifact 17208023904, summary.csv. One chronological test split (297 normal, 17 rejected products), one smoke seed. AP is conditional on finite scores.
+
+| Method | AP | Matched-budget test false alarms | Test detections |
+|---|---:|---:|---:|
+| Hybrid residual logistic | .100001 | 0 | 0 |
+| Few-label random GP | .080683 | 2 | 0 |
+| Hybrid logistic | .075630 | 4 | 0 |
+| MAD | .065570 | 8 | 0 |
+| Supervised logistic | .055518 | 9 | 0 |
+| Few-label BALD GP | .052996 | 2 | 0 |
+| Multi-sensor multitask NIS | .046199 | 13 | 0 |
+| Supervised GP | .043024 | 0 | 0 |
+
+All 20 methods with a selection-feasible threshold detected zero rejected test products; isolation forest had no selection-feasible threshold. The selection budget is not a guarantee of test feasibility. At fixed alpha .02, PCA SPE and T2 each detected two rejected products but produced 123 and 125 false alarms respectively. The hybrid residual logistic AP improvement over MAD is exploratory, not a demonstrated operating-point improvement. BALD did not outperform random acquisition on this seed. Repeated exploration of this split precludes treating it as independent confirmation. Further independent validation is required; do not claim production readiness.
