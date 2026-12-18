@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
-from scipy.signal import welch
+from scipy.signal import hilbert, welch
 from sklearn.metrics import average_precision_score
 
 from robotorchan_anomaly import RankCalibrator
@@ -30,6 +30,24 @@ def waveform_features(wave, sample_rate, window=2048):
     rms = np.sqrt(np.mean(blocks**2, axis=1))
     peak = np.max(np.abs(blocks), axis=1)
     return np.column_stack((rms, peak, *bands))
+
+
+def bearing_features(wave, sample_rate, rpm, window=2048):
+    """Envelope spectral energy near nominal bearing orders and harmonics."""
+    base = waveform_features(wave, sample_rate, window)
+    blocks = np.asarray(wave, dtype=float)[:len(base) * window].reshape(-1, window)
+    envelope = np.abs(hilbert(blocks, axis=1))
+    frequency, power = welch(
+        envelope, fs=sample_rate, nperseg=window, axis=1
+    )
+    resolution = sample_rate / window
+    bands = []
+    for order in (3.5848, 5.4152, 4.7135):
+        for harmonic in (1, 2, 3):
+            center = rpm / 60 * order * harmonic
+            mask = np.abs(frequency - center) <= max(resolution, 0.05 * center)
+            bands.append(power[:, mask].sum(axis=1) * resolution)
+    return np.column_stack((base, *bands))
 
 
 def load_conditioned_scorer(train, loads, *, joint=False, matched=False, heteroskedastic=False):
@@ -93,7 +111,7 @@ def load_conditioned_scorer(train, loads, *, joint=False, matched=False, heteros
     return score
 
 
-def evaluate(manifest, root, *, include_gp=False):
+def evaluate(manifest, root, *, include_gp=False, physical_features=False):
     """Manifest rows identify independent recordings, not individual windows."""
     groups = {"fit": [], "calibration": [], "test": []}
     seen = set()
@@ -109,7 +127,10 @@ def evaluate(manifest, root, *, include_gp=False):
         if not isinstance(fault, bool) or (split != "test" and fault):
             raise ValueError("Fit and calibration must contain normal recordings only.")
         wave = np.load(path, allow_pickle=False)
-        features = waveform_features(wave, row["sample_rate"])
+        if physical_features:
+            features = bearing_features(wave, row["sample_rate"], row["nominal_rpm"])
+        else:
+            features = waveform_features(wave, row["sample_rate"])
         groups[split].append((features, fault))
         loads[split].append(np.full(len(features), row.get("load_hp", np.nan)))
     if len({row["sample_rate"] for row in manifest}) != 1:
