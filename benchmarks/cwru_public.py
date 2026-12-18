@@ -85,8 +85,11 @@ def main():
             if row["fault"] and load != held_out:
                 continue
             split = "test" if load == held_out else "calibration" if load == calibration else "fit"
-            fold.append(dict(row, split=split))
+            fold.append(dict(row, split=split, nominal_rpm=(1797, 1772, 1750, 1730)[load]))
         result[str(held_out)] = evaluate(fold, manifest.parent, include_gp=args.gp)
+        result[f"{held_out}_physical"] = evaluate(
+            fold, manifest.parent, include_gp=args.gp, physical_features=True
+        )
     (args.output / "results.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps(result, indent=2))
 
