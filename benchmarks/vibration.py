@@ -48,6 +48,8 @@ def evaluate(manifest, root, *, include_gp=False):
             raise ValueError("Fit and calibration must contain normal recordings only.")
         wave = np.load(path, allow_pickle=False)
         groups[split].append((waveform_features(wave, row["sample_rate"]), fault))
+    if len({row["sample_rate"] for row in manifest}) != 1:
+        raise ValueError("Recordings must share a sampling rate; resample explicitly first.")
     if not all(groups.values()):
         raise ValueError("Independent fit, calibration and test recordings are required.")
     train = np.concatenate([x for x, _ in groups["fit"]])
