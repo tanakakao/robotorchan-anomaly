@@ -280,6 +280,7 @@ def secom_multi_sensor_scorer(method, train, seed):
 SECOM_SUPERVISED_METHODS = (
     "supervised_logistic", "supervised_gp", "hybrid_logistic", "hybrid_gp",
     "hybrid_residual_logistic", "hybrid_residual_gp",
+    "few_label_random_gp", "few_label_bald_gp",
 )
 
 
@@ -331,16 +332,56 @@ def secom_supervised_scorer(method, train, labels, seed):
         from robotorchan_anomaly import classification_model_scores
 
         torch.manual_seed(seed)
-        model = BinarySingleTaskGPClassifier(
-            torch.from_numpy(features), torch.from_numpy(labels), inducing_points=32
-        )
-        model.fit(epochs=100)
-        model.eval()
+        x = torch.from_numpy(features)
+        y = torch.from_numpy(labels)
 
-        def score(x):
-            return classification_model_scores(
-                model, torch.from_numpy(x), anomaly_labels=(1,)
-            ).numpy()
+        def fit_classifier(indices):
+            model = BinarySingleTaskGPClassifier(
+                x[indices], y[indices], inducing_points=min(32, len(indices))
+            )
+            model.fit(epochs=100)
+            model.eval()
+            return model
+
+        if method.startswith("few_label_"):
+            from robotorchan.acquisition import BALD
+
+            from robotorchan_anomaly import rank_label_requests
+
+            rng = np.random.default_rng(seed)
+            order = rng.permutation(len(x)).tolist()
+            selected = order[:16]
+            remaining = order[16:]
+            # No class-stratified seed: only queried labels may be inspected.
+            while len(selected) < min(48, len(x)):
+                if method == "few_label_bald_gp" and len(np.unique(labels[selected])) == 2:
+                    model = fit_classifier(selected)
+                    ranked = rank_label_requests(
+                        BALD(model), x[remaining], request_ids=[str(i) for i in remaining],
+                        costs=[1.0] * len(remaining), delays=[0.0] * len(remaining),
+                        budget=1.0, max_delay=0.0,
+                    )
+                    chosen = int(ranked[0].request_id) if ranked else remaining[0]
+                else:
+                    chosen = remaining[0]
+                selected.append(chosen)
+                remaining.remove(chosen)
+            if len(np.unique(labels[selected])) < 2:
+                probability = float(np.mean(labels[selected]))
+
+                def score(x):
+                    return np.full(len(x), probability)
+            else:
+                model = fit_classifier(selected)
+        else:
+            model = fit_classifier(list(range(len(x))))
+
+        if not method.startswith("few_label_") or len(np.unique(labels[selected])) == 2:
+
+            def score(x):
+                return classification_model_scores(
+                    model, torch.from_numpy(x), anomaly_labels=(1,)
+                ).numpy()
 
     def predict(x):
         valid = np.isfinite(x[:, present]).any(axis=1)
