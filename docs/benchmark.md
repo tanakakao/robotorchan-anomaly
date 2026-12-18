@@ -80,3 +80,25 @@ transport and startup separately when moving to a target device.
   point, including unavailable or failed runs.
 
 See [reference findings](benchmark-results.md) for the full reference run.
+
+## Phase 11: real-data GP comparison
+
+The existing checksum-verified SECOM campaign now includes conditional ridge,
+GP standardized residual and GP NLPD when `--gp` is enabled. All three use
+identical training-only sensor selection, median imputation, standardization
+and eight-component PCA (or fewer if necessary). The most observed eligible
+nonconstant sensor is the prediction target, with ties resolved by original
+column order. That target is excluded from the predictors. Missing target or
+all missing predictor sensors cause abstention. The original MAD, Isolation
+Forest and PCA baselines retain their full-feature protocol; the conditional
+ridge comparison isolates the benefit of GP prediction more directly.
+
+Run `python -m benchmarks.run --suite secom --gp --output results-phase11`.
+The existing CI runs this comparison as part of the all-suite smoke and
+uploads per-product scores, selected thresholds, counts and paired results.
+The previous reference files remain historical, not results of Phase 11.
+SECOM has product-quality labels, not equipment fault onset or sensor geometry;
+this is a single chronological split, not evidence of field fault detection,
+RUL accuracy or superiority across datasets. AP is conditional on finite
+scores; compare abstention and recall on all labeled products alongside AP.
+No test labels are used for model fit or threshold selection.
