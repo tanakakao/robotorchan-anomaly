@@ -11,6 +11,7 @@ from .scoring import gaussian_observation_score
 
 if TYPE_CHECKING:
     from botorch.models.model import Model
+    from robotorchan.physics import NonlinearFidelityPredictor
     from torch import Tensor
 
 
@@ -302,3 +303,76 @@ def robust_model_scores(
         if score.shape != y.shape or not torch.isfinite(score[~missing]).all():
             raise ValueError("Robust score must be finite for observed rows and match y.")
         return score.masked_fill(missing, float("nan"))
+
+
+def nonlinear_fidelity_scores(
+    predictor: NonlinearFidelityPredictor,
+    X: Tensor,
+    y: Tensor,
+    *,
+    observation_variance: float | Tensor,
+    target_level: int | None = None,
+    num_samples: int = 128,
+    base_samples: Tensor | None = None,
+    method: Literal["absolute_z", "nlpd"] = "nlpd",
+) -> Tensor:
+    """Score scalar observations at a selected nonlinear fidelity level.
+
+    Reuse native sample_paths to propagate lower-level uncertainty into
+    target latent draws. Add independent Gaussian measurement variance
+    exactly once, in original target observation units. NLPD integrates the
+    equally weighted empirical Gaussian mixture using logsumexp; absolute_z
+    uses its first two moments. Both are finite-sample approximations to the
+    underlying predictive distribution, not fault probabilities.
+
+    X contains design coordinates only, y is (rows, 1). The default target
+    is the highest predictor level. The caller specifies the level that
+    actually generated y, the measurement noise, and an independent
+    normal reference for that level. All stages must be in eval mode.
+    Missing y remains NaN. Base samples follow the upstream shape contract;
+    keep the predictive sampling policy and batch layout consistent between
+    calibration and evaluation. No fitting or simulator execution occurs.
+    """
+    import torch
+
+    _validate_rows(predictor, X, y)
+    if y.shape[1] != 1:
+        raise ValueError("Nonlinear fidelity scoring requires a scalar output.")
+    if method not in ("absolute_z", "nlpd"):
+        raise ValueError("method must be absolute_z or nlpd.")
+    if type(num_samples) is not int or num_samples < 2:
+        raise ValueError("Require at least two predictive samples.")
+    if any(stage.training for stage in predictor.models):
+        raise ValueError("Put all fitted fidelity stages in evaluation mode.")
+    if isinstance(observation_variance, torch.Tensor) and (
+        observation_variance.dtype != y.dtype or observation_variance.device != y.device
+    ):
+        raise ValueError("Observation variance must match y dtype and device.")
+    noise = torch.as_tensor(observation_variance, dtype=y.dtype, device=y.device)
+    if noise.ndim == 0:
+        noise = noise.expand_as(y)
+    if noise.shape != y.shape or not (torch.isfinite(noise) & (noise > 0)).all():
+        raise ValueError("Observation variance must be positive and scalar or match y.")
+    with torch.no_grad():
+        draws = predictor.sample_paths(
+            X, num_samples=num_samples, target_level=target_level, base_samples=base_samples
+        )
+        if (
+            draws.shape != (num_samples, *y.shape)
+            or draws.dtype != y.dtype
+            or draws.device != y.device
+            or not torch.isfinite(draws).all()
+        ):
+            raise ValueError("Expected finite latent draws aligned with observation rows.")
+        mean = draws.mean(dim=0)
+        if method == "absolute_z":
+            return gaussian_observation_score(
+                y, mean=mean, variance=draws.var(dim=0, unbiased=False) + noise
+            )
+        missing = torch.isnan(y)
+        observed = torch.where(missing, mean, y)
+        components = torch.distributions.Normal(draws, noise.sqrt()).log_prob(observed)
+        result = -(torch.logsumexp(components, dim=0) - np.log(num_samples))
+        if not torch.isfinite(result[~missing]).all():
+            raise ValueError("Predictive mixture score exceeds floating-point range.")
+        return result.masked_fill(missing, float("nan"))

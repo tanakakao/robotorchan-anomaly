@@ -341,6 +341,72 @@ parameter score is not the probability of a fault. Correlated posterior
 draws and non-Gaussian parameter comparisons are not supported by this
 adapter.
 
+### Multi-fidelity and digital-twin monitoring
+
+Use a simulator as a low-fidelity source of normal-response data, and
+measurements from healthy equipment as the target fidelity. Fit
+robotorchan's native `SingleTaskMultiFidelityGP` (or its mixed-input
+variant) on the combined data, with the fidelity column declared to the
+model. The fidelity code must have the meaning expected by the chosen
+kernel. For a continuous fidelity model, a simple example is 0 for the
+approximate simulator and 1 for the physical measurement:
+
+```python
+from robotorchan.models import SingleTaskMultiFidelityGP
+from robotorchan_anomaly import gaussian_model_scores, RankCalibrator
+
+# X_train contains design variables and a final fidelity column.
+model = SingleTaskMultiFidelityGP(X_train, y_train, data_fidelities=[-1])
+model.fit()
+model.eval()
+
+# Both query sets use the physical-measurement fidelity, not simulator fidelity.
+cal = gaussian_model_scores(model, X_real_cal, y_real_cal)[:, 0]
+ref = RankCalibrator(alpha=0.05, score_id="mf-z", profile_id="real-v1")
+ref.fit(cal.cpu().numpy())
+scores = gaussian_model_scores(model, X_real_test, y_real_test)[:, 0]
+decision = ref.detect(scores.cpu().numpy())
+```
+
+Use the explicit target fidelity for every measured observation, with
+consistent units, sensor definitions, operating conditions and measurement
+noise. Do not pool simulator scores into the real normal calibration
+reference. If measurement variance differs across fidelities, use a
+suitable native noise model or explicit fixed-noise variances following
+the Gaussian scoring contract above. For an external deterministic
+simulator use robotorchan's existing `SimulatorAdapter` to obtain training
+outputs. Simulator outputs are not assumed to be physical ground truth.
+
+For an existing nonlinear multi-fidelity hierarchy, the optional adapter
+uses `NonlinearFidelityPredictor.sample_paths` and scores its latent draws
+with target measurement variance:
+
+```python
+from robotorchan_anomaly import nonlinear_fidelity_scores
+
+predictor.eval()
+scores = nonlinear_fidelity_scores(
+    predictor, X_design, y_real, target_level=1,
+    observation_variance=real_measurement_variance,
+    num_samples=256,
+)
+```
+
+Here level 1 is the real response in a two-stage hierarchy. The default
+is the highest stage. NLPD is the negative log density of an equally
+weighted Gaussian mixture centered at the latent draws, not a single
+Gaussian approximation; absolute-z uses the corresponding moments.
+Keep the sampling policy fixed and check Monte Carlo convergence.
+Recalibrate separately for each fidelity and scoring policy.
+
+Before deployment, compare against a real-only model on independent real
+normal and fault data, at matching false-alarm operating points. Simulator
+bias, unsupported operating regimes, sensor placement mismatch and
+negative transfer may degrade performance. The adapter does not build
+or execute a digital twin, transfer raw waveform geometry, or identify
+faults from simulated data alone. Use the separate simulator environment
+to generate aligned response features and fault scenarios.
+
 The [GP monitoring notebook](examples/gp_observation_monitoring.ipynb) compares
 ordinary GP, a physics mean GP, and quadratic Ridge with the same normal
 training and calibration data. It then produces an alarm event and detection

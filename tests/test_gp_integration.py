@@ -17,6 +17,7 @@ from robotorchan_anomaly import (
     gaussian_observation_score,
     heteroskedastic_model_scores,
     joint_gaussian_model_scores,
+    nonlinear_fidelity_scores,
     physical_parameter_shift_scores,
     rank_label_requests,
     robust_model_scores,
@@ -826,3 +827,79 @@ def test_threshold_risk_uses_native_joint_gp_trajectories():
     torch.testing.assert_close(
         risk.first_crossing_probability.sum() + risk.no_crossing_probability, x.new_tensor(1.)
     )
+
+
+def test_standard_multifidelity_simulator_and_real_observations():
+    from robotorchan.models import SingleTaskMultiFidelityGP
+    from robotorchan.physics import SimulatorAdapter
+
+    simulator = SimulatorAdapter(lambda row: 0.6 * row[0] + 0.2)
+    design = torch.linspace(0.05, 0.95, 12, dtype=torch.float64).unsqueeze(-1)
+    low = simulator.evaluate(design)
+    real_x = design[::3]
+    real_y = 0.8 * real_x + 0.1
+    train_x = torch.cat([
+        torch.cat([design, torch.zeros_like(design)], dim=-1),
+        torch.cat([real_x, torch.ones_like(real_x)], dim=-1),
+    ])
+    train_y = torch.cat([low, real_y])
+    model = SingleTaskMultiFidelityGP(
+        train_x, train_y, train_Yvar=torch.full_like(train_y, 0.01),
+        data_fidelities=[1],
+    )
+    model.eval()
+    query = design[1::3]
+    target = torch.cat([query, torch.ones_like(query)], dim=-1)
+    with torch.no_grad():
+        posterior = model.posterior(target, observation_noise=True)
+        observed = posterior.mean + 3 * posterior.variance.sqrt()
+    scores = gaussian_model_scores(model, target, observed)
+    torch.testing.assert_close(scores, torch.full_like(scores, 3))
+    reference = RankCalibrator(alpha=0.05, score_id="mf-z", profile_id="real")
+    reference.fit(np.linspace(0, 2, 99))
+    assert reference.detect(scores[:, 0].numpy()).decision.tolist() == ["alert"] * len(query)
+
+
+def test_nonlinear_fidelity_scores_match_native_draws_and_mixture_density():
+    from robotorchan.physics import NonlinearFidelityPredictor, nonlinear_fidelity_training_inputs
+
+    x = torch.linspace(0.1, 0.9, 8, dtype=torch.float64).unsqueeze(-1)
+    low = upstream_models.SingleTaskGP(
+        x, x, train_Yvar=torch.full_like(x, 0.02), outcome_transform=None
+    )
+    high = upstream_models.SingleTaskGP(
+        nonlinear_fidelity_training_inputs(x, lambda u: u),
+        x.square(), train_Yvar=torch.full_like(x, 0.01), outcome_transform=None,
+    )
+    predictor = NonlinearFidelityPredictor([low, high]).eval()
+    query = x[1::2]
+    noise = query.new_tensor([[0.02], [0.03], [0.04], [0.05]])
+    base = torch.randn(
+        (2, 64, len(query)), dtype=x.dtype, generator=torch.Generator().manual_seed(7)
+    )
+    with torch.no_grad():
+        draws = predictor.sample_paths(query, num_samples=64, base_samples=base)
+        mean = draws.mean(0)
+        variance = draws.var(0, unbiased=False) + noise
+        y = mean + 2 * variance.sqrt()
+        density = torch.distributions.Normal(draws, noise.sqrt()).log_prob(y).exp().mean(0)
+        expected_nlpd = -density.log()
+    y[1] = float("nan")
+    expected_nlpd[1] = float("nan")
+    kwargs = dict(observation_variance=noise, num_samples=64, base_samples=base)
+    actual = nonlinear_fidelity_scores(predictor, query, y, **kwargs)
+    torch.testing.assert_close(actual, expected_nlpd, equal_nan=True)
+    z = nonlinear_fidelity_scores(predictor, query, y, method="absolute_z", **kwargs)
+    expected_z = torch.full_like(z, 2)
+    expected_z[1] = float("nan")
+    torch.testing.assert_close(z, expected_z, equal_nan=True)
+    assert not actual.requires_grad
+    low_score = nonlinear_fidelity_scores(
+        predictor, query, y, target_level=0, observation_variance=noise,
+        num_samples=64, base_samples=base[:1],
+    )
+    assert not torch.allclose(low_score[0], actual[0])
+    with pytest.raises(ValueError, match="positive"):
+        nonlinear_fidelity_scores(predictor, query, y, observation_variance=0)
+    with pytest.raises(ValueError, match="Target level"):
+        nonlinear_fidelity_scores(predictor, query, y, observation_variance=0.1, target_level=2)
